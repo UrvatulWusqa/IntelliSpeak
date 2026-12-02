@@ -30,7 +30,7 @@ from app.core.config import Settings, get_settings
 ASYMMETRIC_ALGORITHMS = ["ES256", "RS256"]
 
 # Paths that never need a token. Matched by exact path or by prefix.
-PUBLIC_PATHS = {"/api/health"}
+PUBLIC_PATHS = {"/api/health", "/api/auth/login"}
 PUBLIC_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 
 

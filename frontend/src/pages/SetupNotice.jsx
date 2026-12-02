@@ -1,7 +1,7 @@
 export default function SetupNotice() {
   return (
     <div className="center-page">
-      <section className="auth-card narrow">
+      <section className="card setup-card">
         <h1>Almost there</h1>
         <p>
           Supabase is not configured. Copy <code>.env.example</code> to <code>.env</code> in the repo root,

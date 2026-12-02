@@ -1,9 +1,14 @@
-export default function ComingSoonPage({ title, module }) {
+import { Link } from 'react-router-dom';
+import { Construction } from 'lucide-react';
+
+// Placeholder for screens that later modules build. Module numbers follow the SRS.
+export default function ComingSoonPage({ title, module, description }) {
   return (
-    <div className="empty-state card">
-      <div className="empty-icon" aria-hidden="true">🛠</div>
-      <h1>{title}</h1>
-      <p className="muted">This section is part of {module} and will be built in a later phase.</p>
-    </div>
+    <section className="card empty-state coming-soon" aria-labelledby="soon-heading">
+      <Construction size={32} aria-hidden="true" />
+      <h1 id="soon-heading">{title}</h1>
+      <p className="muted">{description || `This screen arrives with ${module}.`}</p>
+      <Link to="/dashboard" className="btn btn-outline">Back to Dashboard</Link>
+    </section>
   );
 }

@@ -1,3 +1,13 @@
+import {
+  BarChart3,
+  Dumbbell,
+  History,
+  LayoutDashboard,
+  Sparkles,
+  Upload,
+  UserRound,
+} from 'lucide-react';
+
 export const SKILL_LEVELS = [
   { value: 'beginner', label: 'Beginner' },
   { value: 'intermediate', label: 'Intermediate' },
@@ -12,27 +22,23 @@ export const PRESENTATION_GOALS = [
   { value: 'pacing_and_pauses', label: 'Pacing and pauses' },
 ];
 
-// Allowed range is enforced in the database too (15 to 1440 minutes).
-export const COOLDOWN_OPTIONS = [
-  { value: 30, label: '30 minutes' },
-  { value: 60, label: '1 hour' },
-  { value: 120, label: '2 hours' },
-  { value: 240, label: '4 hours' },
-  { value: 360, label: '6 hours' },
-  { value: 720, label: '12 hours (recommended)' },
-  { value: 1440, label: '24 hours' },
-];
+// UI-12.1: every practice session is followed by a fixed 12-hour cooldown.
+// The backend sets profiles.cooldown_until; users cannot change it.
+export const COOLDOWN_HOURS = 12;
 
 // UI-3.1: sidebar order.
 export const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Dashboard', icon: '▦' },
-  { to: '/practice', label: 'AI Practice', icon: '✦' },
-  { to: '/exercises', label: 'Exercises', icon: '◎' },
-  { to: '/upload', label: 'Upload Recording', icon: '⇪' },
-  { to: '/analysis', label: 'Analysis & Feedback', icon: '◔' },
-  { to: '/history', label: 'History', icon: '☰' },
-  { to: '/profile', label: 'Profile', icon: '◉' },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/practice', label: 'AI Practice', icon: Sparkles },
+  { to: '/exercises', label: 'Exercises', icon: Dumbbell },
+  { to: '/upload', label: 'Upload Recording', icon: Upload },
+  { to: '/analysis', label: 'Analysis & Feedback', icon: BarChart3 },
+  { to: '/history', label: 'History', icon: History },
+  { to: '/profile', label: 'Profile', icon: UserRound },
 ];
+
+// Pages that are not in the sidebar but still need a breadcrumb.
+export const EXTRA_TITLES = [{ to: '/start-recording', label: 'Start Recording' }];
 
 export function initials(name, email) {
   const source = (name || '').trim() || (email || '').split('@')[0] || '?';
