@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "IntelliSpeak API"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     environment: str = "development"
 
     supabase_url: str = ""
@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     supabase_jwt_secret: str = ""
     supabase_jwt_audience: str = "authenticated"
+
+    # FR1.7: lock an email after this many consecutive failed sign-ins.
+    login_max_attempts: int = 5
+    login_lock_minutes: int = 15
+    # Read the client IP from X-Forwarded-For. Turn on only behind a trusted proxy.
+    trust_proxy_headers: bool = False
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
@@ -39,8 +45,12 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def supabase_base_url(self) -> str:
+        return self.supabase_url.rstrip("/")
+
+    @property
     def supabase_issuer(self) -> str:
-        return f"{self.supabase_url.rstrip('/')}/auth/v1" if self.supabase_url else ""
+        return f"{self.supabase_base_url}/auth/v1" if self.supabase_url else ""
 
     @property
     def supabase_jwks_url(self) -> str:

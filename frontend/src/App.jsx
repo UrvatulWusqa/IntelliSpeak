@@ -26,11 +26,13 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/practice" element={<ComingSoonPage title="AI Practice" module="Module 2" />} />
-          <Route path="/exercises" element={<ComingSoonPage title="Exercises" module="Module 3" />} />
-          <Route path="/upload" element={<ComingSoonPage title="Upload Recording" module="Module 4" />} />
-          <Route path="/analysis" element={<ComingSoonPage title="Analysis & Feedback" module="Modules 5 to 9" />} />
-          <Route path="/history" element={<ComingSoonPage title="History" module="Module 10" />} />
+          <Route path="/practice" element={<ComingSoonPage title="AI Practice" module="Module 2 (AI-Powered Coaching and Content Development)" />} />
+          <Route path="/start-recording" element={<ComingSoonPage title="Start Recording" module="Module 3 (Live Practice and Real-Time Assistance)" />} />
+          <Route path="/exercises" element={<ComingSoonPage title="Exercises" module="Module 9 (Feedback and Recommendation System)" />} />
+          <Route path="/upload" element={<ComingSoonPage title="Upload Recording" module="Module 10 (Video Analysis, Analytics and Historical Tracking)" />} />
+          <Route path="/analysis" element={<ComingSoonPage title="Analysis & Feedback" module="Modules 4 to 9 (analysis, evaluation and feedback)" />} />
+          <Route path="/analysis/:sessionId" element={<ComingSoonPage title="Analysis & Feedback" module="Modules 4 to 9 (analysis, evaluation and feedback)" />} />
+          <Route path="/history" element={<ComingSoonPage title="History" module="Module 10 (Video Analysis, Analytics and Historical Tracking)" />} />
         </Route>
       </Route>
 
