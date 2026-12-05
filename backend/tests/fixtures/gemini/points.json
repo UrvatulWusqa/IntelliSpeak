@@ -1,0 +1,13 @@
+{
+  "_comment": "Recorded-style teleprompter points reply, played back by FakeGateway in tests and demo mode.",
+  "input_tokens": 260,
+  "output_tokens": 38,
+  "reply": {
+    "talking_points": [
+      "Ask: who scrolled in bed last week?",
+      "Later scrolling, later sleep",
+      "Notifications break daytime focus",
+      "Why the 9 AM lecture feels so hard"
+    ]
+  }
+}

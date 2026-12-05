@@ -1,0 +1,10 @@
+{
+  "_comment": "Slide themes (spec 6.13). Read by the frontend (preview, theme picker) and the backend (export). Layout recipes are in layouts.json. neutral is the left card of two-column slides.",
+  "order": ["indigo", "ocean", "sunrise", "graphite"],
+  "themes": {
+    "indigo": {"name": "Indigo", "dark": "#1E1B4B", "primary": "#4F46E5", "accentOnDark": "#A5B4FC", "tint": "#EEF2FF", "surface": "#FFFFFF", "text": "#111827", "textMuted": "#374151", "neutral": "#F3F4F6"},
+    "ocean": {"name": "Ocean", "dark": "#083344", "primary": "#0E7490", "accentOnDark": "#67E8F9", "tint": "#ECFEFF", "surface": "#FFFFFF", "text": "#0F172A", "textMuted": "#334155", "neutral": "#F1F5F9"},
+    "sunrise": {"name": "Sunrise", "dark": "#431407", "primary": "#C2410C", "accentOnDark": "#FDBA74", "tint": "#FFF7ED", "surface": "#FFFFFF", "text": "#1C1917", "textMuted": "#44403C", "neutral": "#F5F5F4"},
+    "graphite": {"name": "Graphite", "dark": "#111827", "primary": "#374151", "accentOnDark": "#D1D5DB", "tint": "#F3F4F6", "surface": "#FFFFFF", "text": "#111827", "textMuted": "#374151", "neutral": "#F9FAFB"}
+  }
+}

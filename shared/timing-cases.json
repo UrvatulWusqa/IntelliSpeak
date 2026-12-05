@@ -1,0 +1,75 @@
+{
+  "_comment": "Shared test cases for backend/app/services/content/timing.py and frontend/src/lib/timing.js (spec 6.1). Both test suites read this file, so the two implementations cannot drift apart. Text cases use ASCII whitespace only: the database trigger's \\s may treat other Unicode spaces differently.",
+  "wpm": 140,
+  "word_count": [
+    { "text": "", "words": 0 },
+    { "text": "   ", "words": 0 },
+    { "text": "\n\t \r\n", "words": 0 },
+    { "text": "Hello", "words": 1 },
+    { "text": "  Hello,   world!  ", "words": 2 },
+    { "text": "One\ntwo\n\nthree", "words": 3 },
+    { "text": "Line one.\r\nLine two.", "words": 4 },
+    { "text": "tab\tseparated\twords", "words": 3 },
+    { "text": "It's a well-known fact - really.", "words": 6 },
+    { "text": "So, quick show of hands: who has done this?", "words": 9 },
+    { "text": "[ADD A SOURCE]", "words": 3 }
+  ],
+  "target_words": [
+    { "minutes": 2, "words": 280 },
+    { "minutes": 8, "words": 1120 },
+    { "minutes": 30, "words": 4200 }
+  ],
+  "slide_count": [
+    { "minutes": 2, "slides": 3 },
+    { "minutes": 3, "slides": 3 },
+    { "minutes": 5, "slides": 6 },
+    { "minutes": 8, "slides": 9 },
+    { "minutes": 15, "slides": 17 },
+    { "minutes": 20, "slides": 22 },
+    { "minutes": 23, "slides": 25 },
+    { "minutes": 30, "slides": 25 }
+  ],
+  "slide_budgets": [
+    { "target": 280, "slides": 3, "budgets": [82, 117, 81] },
+    { "target": 1120, "slides": 9, "budgets": [93, 134, 134, 134, 133, 133, 133, 133, 93] },
+    {
+      "target": 4200,
+      "slides": 25,
+      "budgets": [121, 173, 173, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 172, 121]
+    },
+    { "target": 300, "slides": 1, "budgets": [300] },
+    { "target": 301, "slides": 2, "budgets": [151, 150] },
+    { "target": 0, "slides": 4, "budgets": [0, 0, 0, 0] }
+  ],
+  "est_seconds": [
+    { "words": 0, "seconds": 0 },
+    { "words": 1, "seconds": 0 },
+    { "words": 2, "seconds": 1 },
+    { "words": 70, "seconds": 30 },
+    { "words": 140, "seconds": 60 },
+    { "words": 142, "seconds": 61 },
+    { "words": 1120, "seconds": 480 }
+  ],
+  "deck_time": [
+    { "seconds": 0, "text": "about 1 min" },
+    { "seconds": 29, "text": "about 1 min" },
+    { "seconds": 89, "text": "about 1 min" },
+    { "seconds": 90, "text": "about 2 min" },
+    { "seconds": 480, "text": "about 8 min" },
+    { "seconds": 515, "text": "about 9 min" }
+  ],
+  "slide_time": [
+    { "seconds": 0, "text": "about 0:00" },
+    { "seconds": 59, "text": "about 0:59" },
+    { "seconds": 61, "text": "about 1:01" },
+    { "seconds": 600, "text": "about 10:00" }
+  ],
+  "suggested_minutes": [
+    { "slides": 1, "minutes": 2 },
+    { "slides": 3, "minutes": 3 },
+    { "slides": 11, "minutes": 10 },
+    { "slides": 14, "minutes": 13 },
+    { "slides": 16, "minutes": 15 },
+    { "slides": 60, "minutes": 30 }
+  ]
+}

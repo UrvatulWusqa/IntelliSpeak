@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../components/Toast';
 import FormField, { Alert } from '../components/FormField';
+import SignOutButton from '../components/SignOutButton';
 import { EMAIL_RE, PRESENTATION_GOALS, SKILL_LEVELS, initials } from '../lib/constants';
 
 const EDITABLE = [
@@ -158,10 +159,14 @@ export default function ProfilePage() {
 
   return (
     <form className="profile" onSubmit={onSave} noValidate>
-      <div className="page-heading">
-        <p className="eyebrow">Account</p>
-        <h1>Settings</h1>
-        <p className="muted">Manage your profile and coaching preferences.</p>
+      <div className="row-between">
+        <div className="page-heading">
+          <p className="eyebrow">Account</p>
+          <h1>Settings</h1>
+          <p className="muted">Manage your profile and coaching preferences.</p>
+        </div>
+        {/* The top bar has no account menu any more (FR2.7.2), so signing out lives here. */}
+        <SignOutButton />
       </div>
 
       {error && <Alert kind="error">{error}</Alert>}

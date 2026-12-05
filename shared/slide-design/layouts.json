@@ -1,0 +1,83 @@
+{
+  "_comment": "Layout recipes (spec 6.13), drawn on a 1,600 x 900 grid (1 unit = 1/120 inch = 7,620 EMU). Colours are theme tokens or #hex. Each text box lists its allowed font sizes in points, largest first; fitSize picks the largest that fits. 'on' is the colour behind the text, for the contrast test. Used by slideDesign.js (preview) and slide_design.py (export).",
+  "grid": { "width": 1600, "height": 900 },
+  "font": "Inter",
+  "lineHeight": 1.2,
+  "charWidth": { "400": 0.5, "700": 0.55, "800": 0.58 },
+  "order": ["title", "section", "points", "two_column", "statement", "closing"],
+  "layouts": {
+    "title": {
+      "name": "Title",
+      "background": "dark",
+      "shapes": [{ "type": "wave", "x": 1180, "y": 90, "w": 320, "h": 220, "fill": "accentOnDark" }],
+      "text": {
+        "title": { "x": 140, "y": 380, "w": 1200, "h": 300, "color": "#FFFFFF", "on": "dark", "weight": 700, "sizes": [60, 54, 48, 42, 36], "valign": "bottom" },
+        "subtitle": { "x": 140, "y": 700, "w": 1200, "h": 90, "color": "accentOnDark", "on": "dark", "weight": 400, "sizes": [24, 22, 20], "valign": "top" }
+      }
+    },
+    "section": {
+      "name": "Section",
+      "background": "tint",
+      "shapes": [{ "type": "rect", "x": 140, "y": 700, "w": 200, "h": 12, "fill": "primary", "radius": 6 }],
+      "text": {
+        "number": { "x": 140, "y": 250, "w": 700, "h": 240, "color": "primary", "on": "tint", "weight": 800, "sizes": [120], "valign": "bottom" },
+        "title": { "x": 140, "y": 500, "w": 1300, "h": 180, "color": "text", "on": "tint", "weight": 700, "sizes": [48, 42, 36, 32], "valign": "top" }
+      }
+    },
+    "points": {
+      "name": "Numbered points",
+      "background": "surface",
+      "shapes": [
+        { "type": "rect", "x": 0, "y": 0, "w": 24, "h": 900, "fill": "primary" },
+        { "type": "wave", "x": 1330, "y": 70, "w": 170, "h": 110, "fill": "accentOnDark" }
+      ],
+      "text": {
+        "number": { "x": 140, "y": 90, "w": 300, "h": 50, "color": "primary", "on": "surface", "weight": 700, "sizes": [22], "valign": "top" },
+        "title": { "x": 140, "y": 150, "w": 1150, "h": 150, "color": "text", "on": "surface", "weight": 700, "sizes": [44, 40, 36, 32], "valign": "top" }
+      },
+      "list": {
+        "items": {
+          "x": 140, "y": 330, "w": 1300, "h": 520, "color": "text", "on": "surface", "weight": 400, "sizes": [28, 26, 24, 22, 20],
+          "gap": 0.7, "indent": 90, "marker": { "diameter": 1.25, "fill": "tint", "color": "primary", "on": "tint", "weight": 700, "scale": 0.8 }
+        }
+      }
+    },
+    "two_column": {
+      "name": "Two columns",
+      "background": "surface",
+      "shapes": [
+        { "type": "rect", "x": 110, "y": 260, "w": 670, "h": 560, "fill": "neutral", "radius": 20 },
+        { "type": "rect", "x": 820, "y": 260, "w": 670, "h": 560, "fill": "tint", "radius": 20 }
+      ],
+      "text": {
+        "title": { "x": 110, "y": 90, "w": 1380, "h": 130, "color": "text", "on": "surface", "weight": 700, "sizes": [44, 40, 36, 32], "valign": "top" },
+        "leftHeading": { "x": 150, "y": 300, "w": 590, "h": 70, "color": "text", "on": "neutral", "weight": 700, "sizes": [26, 24, 22, 20], "valign": "top" },
+        "leftItems": { "x": 150, "y": 390, "w": 590, "h": 390, "color": "textMuted", "on": "neutral", "weight": 400, "sizes": [24, 22, 20, 18], "valign": "top" },
+        "rightHeading": { "x": 860, "y": 300, "w": 590, "h": 70, "color": "primary", "on": "tint", "weight": 700, "sizes": [26, 24, 22, 20], "valign": "top" },
+        "rightItems": { "x": 860, "y": 390, "w": 590, "h": 390, "color": "textMuted", "on": "tint", "weight": 400, "sizes": [24, 22, 20, 18], "valign": "top" }
+      }
+    },
+    "statement": {
+      "name": "Statement",
+      "background": "primary",
+      "shapes": [],
+      "text": {
+        "mark": { "x": 140, "y": 150, "w": 200, "h": 160, "color": "accentOnDark", "on": "primary", "weight": 800, "sizes": [120], "valign": "top", "decorative": true },
+        "quote": { "x": 140, "y": 320, "w": 1320, "h": 330, "color": "#FFFFFF", "on": "primary", "weight": 700, "sizes": [48, 44, 40, 36, 32], "valign": "top" },
+        "label": { "x": 140, "y": 680, "w": 1000, "h": 60, "color": "#FFFFFF", "on": "primary", "weight": 400, "sizes": [22, 20], "valign": "top" }
+      }
+    },
+    "closing": {
+      "name": "Closing",
+      "background": "surface",
+      "shapes": [{ "type": "rect", "x": 1240, "y": 0, "w": 360, "h": 900, "fill": "dark" }],
+      "text": {
+        "title": { "x": 140, "y": 250, "w": 1000, "h": 220, "color": "text", "on": "surface", "weight": 700, "sizes": [52, 46, 40, 36], "valign": "bottom" },
+        "signOff": { "x": 140, "y": 620, "w": 1000, "h": 60, "color": "textMuted", "on": "surface", "weight": 400, "sizes": [24, 22], "valign": "top" }
+      },
+      "pill": {
+        "cta": { "x": 140, "y": 500, "w": 1060, "h": 84, "padX": 32, "fill": "primary", "color": "#FFFFFF", "on": "primary", "weight": 700, "sizes": [26, 24, 22, 20, 18] }
+      }
+    }
+  }
+}

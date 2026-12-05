@@ -1,12 +1,4 @@
-import {
-  BarChart3,
-  Dumbbell,
-  History,
-  LayoutDashboard,
-  Sparkles,
-  Upload,
-  UserRound,
-} from 'lucide-react';
+import { ChartColumn, CircleCheck, FileText, LayoutGrid, Upload } from 'lucide-react';
 
 export const SKILL_LEVELS = [
   { value: 'beginner', label: 'Beginner' },
@@ -26,19 +18,34 @@ export const PRESENTATION_GOALS = [
 // The backend sets profiles.cooldown_until; users cannot change it.
 export const COOLDOWN_HOURS = 12;
 
-// UI-3.1: sidebar order.
+// Sidebar order (Module 2, FR2.7.1). Start practice is a button above these.
 export const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/practice', label: 'AI Practice', icon: Sparkles },
-  { to: '/exercises', label: 'Exercises', icon: Dumbbell },
-  { to: '/upload', label: 'Upload Recording', icon: Upload },
-  { to: '/analysis', label: 'Analysis & Feedback', icon: BarChart3 },
-  { to: '/history', label: 'History', icon: History },
-  { to: '/profile', label: 'Profile', icon: UserRound },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
+  { to: '/presentations', label: 'Presentations', icon: FileText },
+  { to: '/exercises', label: 'Exercises', icon: CircleCheck },
+  { to: '/upload', label: 'Upload video', icon: Upload },
+  { to: '/reports', label: 'Reports', icon: ChartColumn },
 ];
 
-// Pages that are not in the sidebar but still need a breadcrumb.
-export const EXTRA_TITLES = [{ to: '/start-recording', label: 'Start Recording' }];
+// Page titles for pages that don't set their own with usePageMeta.
+export const PAGE_TITLES = [...NAV_ITEMS, { to: '/profile', label: 'Profile and settings' }];
+
+// Coaching focus areas (Module 2, spec 6.9), in the catalogue's order.
+export const FOCUS_AREAS = {
+  steady_pace: 'Keeping a steady pace',
+  filler_words: 'Replacing filler words',
+  pausing: 'Using pauses',
+  vocal_variety: 'Varying your voice',
+  confident_openings: 'Confident openings',
+  eye_contact: 'Making eye contact',
+  gestures: 'Using gestures',
+  posture: 'Standing with good posture',
+  content_structure: 'Structuring your content',
+  audience_engagement: 'Engaging your audience',
+};
+
+// Set once the practice reminder has been shown this browser session.
+export const REMINDER_SHOWN_KEY = 'intellispeak.reminderShown';
 
 export function initials(name, email) {
   const source = (name || '').trim() || (email || '').split('@')[0] || '?';

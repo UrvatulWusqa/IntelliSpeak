@@ -1,21 +1,45 @@
+import asyncio
+import contextlib
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth_routes
+from app.api import auth_routes, content_routes
+from app.api.errors import register_error_handlers
 from app.api.routes import router
 from app.core.auth import SupabaseAuthMiddleware
 from app.core.config import get_settings
+from app.services.content import converter, importer
+from app.services.content.script_job import sweep_forever
+from app.services.llm.gemini_gateway import close_llm_gateway
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings = get_settings()
+    await converter.init_converter(settings.soffice_path, settings.libreoffice_enabled)
+    configured = bool(settings.supabase_url and settings.supabase_service_role_key)
+    tasks = []
+    if settings.job_sweep_enabled and configured:
+        tasks.append(asyncio.create_task(sweep_forever(content_routes.get_content_store())))
+    elif settings.job_sweep_enabled:
+        logger.warning("Supabase is not configured, so stuck script jobs won't be swept")
+    if settings.import_cleanup_enabled and configured:
+        tasks.append(asyncio.create_task(importer.housekeeping_forever(content_routes.get_content_store())))
     yield
+    for task in tasks:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
     gateway = auth_routes._gateway
     if gateway is not None and hasattr(gateway, "aclose"):
         await gateway.aclose()
         auth_routes._gateway = None
+    await close_llm_gateway()
 
 
 def create_app() -> FastAPI:
@@ -31,11 +55,13 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Retry-After"],
+        expose_headers=["Retry-After", "Content-Disposition"],
     )
 
+    register_error_handlers(app)
     app.include_router(router)
     app.include_router(auth_routes.router)
+    app.include_router(content_routes.router)
     return app
 
 

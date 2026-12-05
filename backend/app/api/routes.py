@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 
 from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import get_settings
+from app.services.content import converter
 
 router = APIRouter(prefix="/api")
 
@@ -18,6 +19,7 @@ def health() -> dict:
         "version": settings.version,
         "environment": settings.environment,
         "time": datetime.now(timezone.utc).isoformat(),
+        "libreoffice": converter.status(),
     }
 
 
