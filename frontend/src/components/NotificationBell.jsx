@@ -8,6 +8,8 @@ import { useToast } from './Toast';
 const KIND_ICON = {
   report_ready: CheckCircle2,
   analysis_failed: CircleAlert,
+  content_ready: CheckCircle2,
+  content_failed: CircleAlert,
   security: ShieldAlert,
   cooldown: CheckCircle2,
   info: Info,

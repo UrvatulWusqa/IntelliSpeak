@@ -1,0 +1,189 @@
+{
+  "_comment": "Recorded-style script reply for the 9-slide outline in outline.json (8 minutes, Classmates). Played back by FakeGateway in tests and in GEMINI_FAKE demo mode. [ADD A SOURCE] marks where the speaker must add evidence (spec 7.3).",
+  "input_tokens": 1480,
+  "output_tokens": 2210,
+  "reply": {
+    "slides": [
+      {
+        "position": 1,
+        "layout": "title",
+        "layout_data": {
+          "subtitle": "Classmates · 8 min"
+        },
+        "bullets": [
+          "How our phones follow us to bed",
+          "What social media does to our minds"
+        ],
+        "script": "Quick question before we start. Last night, how many of you checked your phone in bed? Keep your hand up if it was after midnight. Yeah, me too. Most of us end the day the same way: lying in the dark, scrolling one more video, one more post, one more message. It feels harmless. It feels like rest. But today I want to look at what that habit, and social media in general, is really doing to our minds. So let's start with how we actually use these apps.",
+        "talking_points": [
+          "Ask: who checked their phone in bed?",
+          "We all end the day scrolling",
+          "It feels like rest, but is it?",
+          "Today: what it does to our minds"
+        ]
+      },
+      {
+        "position": 2,
+        "layout": "points",
+        "layout_data": {},
+        "bullets": [
+          "Three or four apps every day",
+          "Entertainment, class groups, lectures",
+          "Hours that come in small pieces",
+          "Where friends and events are"
+        ],
+        "script": "Let's be honest about our own habits. Most students use at least three or four apps every day. Instagram and TikTok for entertainment, WhatsApp for class groups, maybe YouTube for lectures we missed. Surveys suggest many students spend several hours a day on these apps [ADD A SOURCE]. That number surprises people, because it doesn't feel like hours. It happens in small pieces: a few minutes between classes, a quick check while eating, a longer scroll before bed. And it matters because these apps aren't just entertainment for us. They're where our friends are, where events are announced, and where we feel we need to be so we don't miss out. That's exactly why it's worth asking what all this time is doing to us. So what does the research actually say?",
+        "talking_points": [
+          "Three or four apps a day",
+          "Hours, but in small pieces",
+          "Where our friends and events are",
+          "Lead in: what does research say?"
+        ]
+      },
+      {
+        "position": 3,
+        "layout": "two_column",
+        "layout_data": {
+          "left": {
+            "heading": "What studies link",
+            "items": [
+              "Heavy use and more anxiety",
+              "Low mood and loneliness"
+            ]
+          },
+          "right": {
+            "heading": "What they can't prove",
+            "items": [
+              "That apps are the cause",
+              "Low mood may come first"
+            ]
+          }
+        },
+        "bullets": [
+          "Heavy use linked to anxiety and low mood",
+          "A link is not a cause",
+          "It depends on how and why we use it"
+        ],
+        "script": "Researchers have looked at this question a lot, and the picture is more careful than the headlines. Many studies find that heavy social media use goes along with more anxiety, low mood and loneliness in young people [ADD A SOURCE]. That sounds alarming, and it is worth taking seriously. But here's the important part: most of these studies show a link, not a cause. It could be that social media makes people feel worse. It could also be that people who already feel low spend more time scrolling. Or both could be happening at once. So when you see a headline saying apps destroy mental health, remember that the real answer is: it depends on how, when and why we use them. One area where the evidence is clearer is sleep.",
+        "talking_points": [
+          "Studies link heavy use to low mood",
+          "A link, not a cause",
+          "Low mood may come first",
+          "Depends on how and why",
+          "Clearer evidence: sleep"
+        ]
+      },
+      {
+        "position": 4,
+        "layout": "points",
+        "layout_data": {},
+        "bullets": [
+          "Screens in bed delay sleep",
+          "One more video becomes thirty minutes",
+          "Notifications break focus",
+          "Tiredness and stress make a loop"
+        ],
+        "script": "Think back to that question I asked at the start. Phones in bed are a big deal for sleep. Bright screens late at night can make it harder to fall asleep, and the content itself keeps our brains switched on [ADD A SOURCE]. One more video easily becomes thirty more minutes. Then there are notifications. Every buzz pulls our attention away, even when we don't pick up the phone. During the day that means studying in short, broken pieces. You read a paragraph, check a message, come back, and have to find your place again. Over a whole evening, that adds up to less learning and more tiredness. Less sleep and broken focus then make us more stressed, and stress sends many of us straight back to scrolling. It becomes a loop.",
+        "talking_points": [
+          "Back to phones in bed",
+          "Screens keep the brain switched on",
+          "Every buzz breaks focus",
+          "Less sleep, more stress: a loop"
+        ]
+      },
+      {
+        "position": 5,
+        "layout": "statement",
+        "layout_data": {
+          "quote": "We compare our everyday lives with everyone else's highlight reel.",
+          "label": "The comparison trap"
+        },
+        "bullets": [
+          "Everyone else's best moments",
+          "Fear of missing out",
+          "Self-esteem slowly worn down"
+        ],
+        "script": "Now let's talk about something every one of us has felt. You open Instagram and see a friend on holiday, another one with perfect grades, someone else at a party you weren't invited to. Within a minute you feel a bit worse about your own life. That's the comparison trap. We are comparing our normal, messy days with everyone else's best moments, carefully chosen and filtered. Nobody posts the boring evenings or the bad exam results. Add the fear of missing out, and it's easy to feel that everyone else is doing better. Over time that can chip away at self-esteem, especially when we already feel unsure of ourselves. The feed isn't lying exactly, but it's never the whole story. Still, it would be unfair to say social media is only bad.",
+        "talking_points": [
+          "Holiday, grades, a party without you",
+          "Our days vs their best moments",
+          "Nobody posts the bad days",
+          "The feed is never the whole story"
+        ]
+      },
+      {
+        "position": 6,
+        "layout": "points",
+        "layout_data": {},
+        "bullets": [
+          "Staying close to family and friends",
+          "Class groups and shared notes",
+          "Support communities",
+          "Keep the good, cut the bad"
+        ],
+        "script": "Social media also does real good, and we shouldn't ignore that. For many students, it's how they stay close to family and friends back home. It's where class groups share notes, deadlines and help before exams. For people who feel isolated, online communities and support groups can be a lifeline. Someone dealing with anxiety might find others who understand exactly what they're going through. Creative students share their art, music and ideas with people they'd never meet otherwise. So the goal isn't to delete every app and live in a cave. The goal is to keep the parts that help us and cut down the parts that hurt. The difference usually comes down to habits, and habits are something we can change. Let's look at a few that work.",
+        "talking_points": [
+          "Family, friends and class groups",
+          "Support communities help",
+          "Not delete everything",
+          "It comes down to habits"
+        ]
+      },
+      {
+        "position": 7,
+        "layout": "points",
+        "layout_data": {},
+        "bullets": [
+          "Use app timers",
+          "Phone-free study hours",
+          "Fewer notifications",
+          "No phone in bed"
+        ],
+        "script": "Here are some simple habits that make a real difference. First, use the app timers already built into your phone. Set a daily limit for the apps you scroll most, and when the reminder appears, take it seriously. Second, try phone-free study hours. Put your phone in another room or in a drawer for one focused hour, then take a short break. You'll be surprised how much you get done. Third, turn off non-essential notifications. Keep calls and important messages, but silence likes, suggestions and promotions. Fourth, keep the phone out of bed. Charge it across the room and use a cheap alarm clock instead. None of these require perfect willpower. They just make the healthy choice the easy one. But students shouldn't have to do this alone.",
+        "talking_points": [
+          "App timers: set a daily limit",
+          "One phone-free study hour",
+          "Silence likes and suggestions",
+          "Charge it across the room"
+        ]
+      },
+      {
+        "position": 8,
+        "layout": "points",
+        "layout_data": {},
+        "bullets": [
+          "Awareness sessions at orientation",
+          "Easy-to-find counselling",
+          "A digital wellbeing week"
+        ],
+        "script": "The university can help too. First, awareness sessions during orientation could show new students how these apps are designed to keep us scrolling, and what healthy use looks like. Second, counselling services should be easy to find and easy to book, with clear information shared on the same platforms students already use. Many students don't even know the service exists [ADD A SOURCE]. Third, a digital wellbeing week once a semester could bring this together: phone-free challenges, short workshops on focus and sleep, and peer-led discussions where students share what works for them. These ideas are cheap and simple, and they send an important message: that our mental health matters as much as our grades. But change still starts with each of us, which brings me to my last point.",
+        "talking_points": [
+          "Awareness at orientation",
+          "Counselling easy to find",
+          "A digital wellbeing week",
+          "Change starts with each of us"
+        ]
+      },
+      {
+        "position": 9,
+        "layout": "closing",
+        "layout_data": {
+          "cta": "Pick one habit and try it for seven days",
+          "sign_off": "Thank you · Questions?"
+        },
+        "bullets": [
+          "Pick one habit",
+          "Try it for seven days",
+          "Use social media on our terms"
+        ],
+        "script": "So here's my challenge for you. Don't try to change everything at once. Pick just one habit from today. Maybe it's charging your phone outside your bedroom, or one phone-free study hour each day, or turning off a few notifications. Try it for the next seven days and notice how you feel, how you sleep and how much you get done. Social media isn't going away, and it doesn't need to. We just need to use it on our terms. Thank you for listening, and I'm happy to take your questions.",
+        "talking_points": [
+          "Change one thing, not everything",
+          "Seven days, then notice",
+          "On our terms",
+          "Thanks, and questions"
+        ]
+      }
+    ]
+  }
+}

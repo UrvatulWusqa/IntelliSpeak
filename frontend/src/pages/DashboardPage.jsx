@@ -12,13 +12,11 @@ import {
   Sparkles,
   TrendingDown,
   TrendingUp,
-  Upload,
-  Video,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { Alert } from '../components/FormField';
-import { useCooldown } from '../components/CooldownIndicator';
+import NextStepCard from '../components/NextStepCard';
 import {
   ACTIVE,
   COMPLETED,
@@ -38,13 +36,7 @@ import {
 } from '../lib/dashboard';
 
 const SESSION_COLUMNS =
-  'id, title, session_type, status, overall_score, duration_seconds, progress, progress_label, created_at, report_completed_at';
-
-const QUICK_ACTIONS = [
-  { title: 'Upload Recording', text: 'Analyze an existing presentation and get personalized feedback.', icon: Upload, to: '/upload', action: 'Upload Recording' },
-  { title: 'Record a Presentation', text: 'Record your presentation and review your performance afterward.', icon: Video, to: '/start-recording', action: 'Start Recording', needsNoCooldown: true },
-  { title: 'AI Practice', text: 'Rehearse your presentation with AI-assisted coaching.', icon: Sparkles, to: '/practice', action: 'Start Practice' },
-];
+  'id, title, session_type, status, overall_score, duration_seconds, progress, progress_label, created_at, report_completed_at, presentation_id';
 
 const PERIOD_KEY = 'intellispeak.dashboardPeriod';
 
@@ -165,7 +157,6 @@ function EmptyState({ icon: Icon, title, children }) {
 
 export default function DashboardPage() {
   const { profile, user } = useAuth();
-  const { active: cooldownActive } = useCooldown();
   const { sessions, results, state, reload } = useDashboardData(user?.id);
   const [period, setPeriod] = useState(() => window.localStorage.getItem(PERIOD_KEY) || '30');
   const firstName = (profile?.full_name || '').trim().split(/\s+/)[0] || user?.email?.split('@')[0];
@@ -195,26 +186,10 @@ export default function DashboardPage() {
     <div className="dashboard">
       <div className="page-heading">
         <h1>Welcome back, {firstName}!</h1>
-        <p className="muted">Choose how you want to work on your presentation today.</p>
+        <p className="muted">Here’s what to work on next.</p>
       </div>
 
-      <section className="grid-3" aria-label="Quick actions">
-        {QUICK_ACTIONS.map(({ title, text, icon: Icon, to, action, needsNoCooldown }) => {
-          const locked = needsNoCooldown && cooldownActive;
-          return (
-            <article className="card quick-action" key={title}>
-              <span className="quick-icon" aria-hidden="true"><Icon size={20} /></span>
-              <h2>{title}</h2>
-              <p className="muted small">{text}</p>
-              {locked ? (
-                <span className="quick-link disabled">Locked during cooldown</span>
-              ) : (
-                <Link to={to} className="quick-link">{action} <ArrowRight size={16} aria-hidden="true" /></Link>
-              )}
-            </article>
-          );
-        })}
-      </section>
+      <NextStepCard userId={user?.id} sessions={sessions} sessionsLoading={state === 'loading'} />
 
       {state === 'error' && (
         <Alert kind="error">
@@ -315,7 +290,7 @@ export default function DashboardPage() {
                 <strong>Your report is ready</strong>
                 <p className="small muted">{view.notice.title} · {relativeTime(view.notice.report_completed_at)}</p>
               </div>
-              <Link to={`/analysis/${view.notice.id}`} className="btn btn-sm btn-outline">View</Link>
+              <Link to={`/reports/${view.notice.id}`} className="btn btn-sm btn-outline">View</Link>
             </section>
           )}
         </aside>
@@ -327,7 +302,7 @@ export default function DashboardPage() {
             <h2 id="recent-heading">Recent sessions</h2>
             <p className="muted small">Your latest recordings, uploads and practice sessions</p>
           </div>
-          <Link to="/history" className="quick-link">View all <ArrowRight size={16} aria-hidden="true" /></Link>
+          <Link to="/reports" className="quick-link">View all <ArrowRight size={16} aria-hidden="true" /></Link>
         </div>
         {state === 'loading' ? (
           <p className="muted"><Loader2 size={16} className="spin" aria-hidden="true" /> Loading your sessions…</p>
@@ -351,7 +326,7 @@ export default function DashboardPage() {
                     <td>{hasValidScore(s) ? Math.round(s.overall_score) : '–'}</td>
                     <td>
                       {COMPLETED.has(s.status) ? (
-                        <Link to={`/analysis/${s.id}`}>Open report</Link>
+                        <Link to={`/reports/${s.id}`}>Open report</Link>
                       ) : s.status === 'processing' ? (
                         <span className="muted small"><RefreshCw size={12} aria-hidden="true" /> In progress</span>
                       ) : (

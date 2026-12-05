@@ -28,8 +28,12 @@ backend/               FastAPI service
   app/core/auth.py     Supabase JWT verification middleware
   app/api/routes.py    /api/health (public) and /api/me (authenticated)
   app/api/auth_routes.py  POST /api/auth/login with account lockout (public)
+  app/api/content_routes.py  Module 2 endpoints under /api/content
   app/services/        Server-side Supabase calls
-  tests/               pytest suite
+  app/services/llm/    Gemini gateway and the fake used in tests and demo mode
+  app/services/content/  Timing maths and daily AI limits
+  tests/               pytest suite (tests/db: migration tests on a throwaway Postgres)
+shared/                Data shared by the backend and the frontend (timing cases, slide-design themes)
 supabase/migrations/   SQL schema, applied in filename order
 .env.example           Every environment variable the project uses
 ```
@@ -91,6 +95,43 @@ Apply every file in `supabase/migrations/` **in filename order**:
 This creates the tables, turns on RLS, adds the lockout functions (callable only by the service role),
 creates the notifications table and enables Realtime for notifications and sessions.
 
+The third migration (`20261204000000_module2_content.sql`) adds Module 2: presentations and slides,
+revisions, AI chat, imports, AI usage with the daily-limit functions, the exercise catalogue,
+the `presentation-uploads` and `slide-images` storage buckets, and Realtime for presentations. It
+uses `regexp_count`, so the project must be on Postgres 15 or later (every current Supabase project is).
+
+The fourth migration (`20261205000000_module2_outline.sql`) adds `create_ai_presentation` and
+`replace_outline`, which save an AI outline and its slides in one transaction. Only the service role
+can call them. Creating an outline fails with a 503 until it is applied.
+
+The fifth migration (`20261206000000_module2_script_job.sql`) adds the script job: `job_usage_id` on
+presentations and the service-role functions `start_script_job`, `save_script`, `fail_script_job`
+and `sweep_stuck_jobs`. Until it is applied, "Write the script" fails with a 503 and the backend logs
+a failed stuck-job sweep every minute.
+
+The sixth migration (`20261207000000_module2_editor.sql`) adds the editor's version history: a trigger
+that keeps the newest 20 versions per slide, `change_slide_layout` (called by the browser; saves a
+version, then switches the layout) and the service-role function `restore_slide_revision`. Until it is
+applied, changing a slide's layout and restoring a version fail.
+
+The seventh migration (`20261208000000_module2_refine.sql`) adds the AI chat: the service-role functions
+`save_refine_exchange`, `apply_refine_proposal` and `save_points`. Until it is applied, sending a chat
+message, applying a change and refreshing teleprompter points fail with a 503.
+
+The eighth migration (`20261209000000_module2_import.sql`) adds PPTX import: the service-role
+functions `commit_import` and `save_slide_images`, and stops the browser from adding or deleting
+slides on imported decks (their slide images and exported notes are matched by position). Until it
+is applied, the Import button on the import page fails with a 503.
+
+The ninth migration (`20261210000000_module2_import_images.sql`) adds `ai_usage.images_sent`, the
+number of slide images an import script request carried. Until it is applied, imports work as
+before but the image count isn't recorded (the backend logs a warning and settles without it).
+
+The tenth migration (`20261211000000_module2_coaching.sql`) adds coaching: the service-role
+functions `save_focus_areas` (stores the ranked focus areas and assigns 3 exercises to each new
+one) and `assign_more_exercises` ("Get 3 more"). Until it is applied, the Exercises page shows
+"IntelliSpeak can't reach its database right now".
+
 > Email sign-in returns "temporarily unavailable" until the second migration is applied. This is
 > deliberate: the backend fails closed instead of skipping the lockout.
 
@@ -143,6 +184,55 @@ Run the tests:
 pytest
 ```
 
+The tests in `tests/db` apply every migration to a **throwaway Postgres cluster**: they run
+`initdb` in a temporary folder, start it on a free port (localhost only), add a small stand-in for
+the Supabase parts the migrations use, and delete it all afterwards. They never touch an existing
+Postgres service or the Supabase project. They need PostgreSQL 15 or later installed (no service or
+password needed); the binaries are found through `PG_BIN` (the `bin` folder, for example
+`C:\Program Files\PostgreSQL\18\bin`), then `PATH`, then the usual install folders. Without
+Postgres these tests are skipped. Run only them with `pytest -m db`, or skip them with
+`pytest -m "not db"`.
+
+On Windows, Python has no time-zone database of its own; the `tzdata` package in
+`requirements.txt` provides it (the daily AI limits reset at midnight US Pacific time).
+
+#### LibreOffice (optional, for imports)
+
+Importing PowerPoint files works without it, but with
+[LibreOffice](https://www.libreoffice.org/download/) 7.6 or later installed on the machine running the
+backend, old `.ppt` files are converted to `.pptx` and every imported slide is shown as a picture in
+the editor. Without it, `.ppt` files are refused with a clear message and slides show as text.
+
+- **Windows:** install it to the default folder, `C:\Program Files\LibreOffice`. The backend finds
+  it there and uses `program\soffice.com`, the console launcher (`soffice.exe` can hang when started
+  without a window).
+- **Elsewhere, or another folder:** set `SOFFICE_PATH` in `.env` to the full path of `soffice`
+  (`/usr/bin/soffice` on Linux, `/Applications/LibreOffice.app/Contents/MacOS/soffice` on macOS).
+- Slide images also need PyMuPDF (`pymupdf` in `requirements.txt`).
+
+The backend checks for LibreOffice once at startup; `GET /api/health` shows the result under
+`libreoffice`. Restart the backend after installing it. Every conversion runs with its own temporary
+profile, one at a time, and is killed if it takes too long. Keep LibreOffice updated: it reads
+uploaded files, and its updates include security fixes. The converter tests are marked
+`libreoffice` and are skipped when it isn't installed (`pytest -m "not libreoffice"` skips them too;
+they take about 40 seconds).
+
+#### Prompt check (real Gemini API)
+
+After any change to the prompts in `app/services/llm/prompts.py`, run the 10-brief check by hand:
+
+```bash
+python -m tests.prompt_eval              # all 10 briefs, about 20 to 30 requests
+python -m tests.prompt_eval --only b01,b04 --no-fix
+```
+
+It sends each brief in `tests/prompt_eval/briefs.json` through the same outline and script code as
+the app, using the `GEMINI_API_KEY` in `.env` (it refuses to run with `GEMINI_FAKE=1`), and writes a
+Markdown report to `tests/prompt_eval/reports/`. The report checks slide count, length within ±15%
+and figures that aren't in the brief; a person then reads each script for readability and
+transitions. Nothing is saved to Supabase, but the requests do count against the free plan's daily
+Gemini limit, so run it at most once a day. `pytest` covers the harness itself with recorded replies.
+
 ### 5. Frontend
 
 ```bash
@@ -153,7 +243,32 @@ npm run dev
 
 Open <http://localhost:5173>, create an account, and confirm it from the email you receive.
 
-Run the tests with `npm test`.
+Run the tests with `npm test`. The browser checks in `frontend/e2e/` use Playwright with the
+installed Microsoft Edge:
+
+| Command | What it does | Backends |
+| --- | --- | --- |
+| `npm run check:flow` | The whole journey: brief, outline edit, script, editor, AI chat, export, import with speaker notes, exercises | Mocked |
+| `npm run check:layout` | Every Module 2 page at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, cut-off controls, targets under 24 px | Mocked |
+| `npm run check:editor-layout` | The editor and its AI chat drawer at six sizes | Mocked |
+| `npm run check:import` | The import page and imported decks | Mocked |
+| `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
+
+For the mocked checks, start the app pointed at fake hosts first (nothing reaches a real project):
+
+```bash
+VITE_SUPABASE_URL=https://mock.supabase.test VITE_SUPABASE_ANON_KEY=mock \
+  VITE_API_BASE_URL=https://api.mock.test npx vite --port 5199 --strictPort
+```
+
+Screenshots go to `frontend/e2e/screenshots/` (not committed).
+
+`npm run check:live` needs every migration applied. It starts its own backend on port 8010 with
+`GEMINI_FAKE=1` and no Gemini key (recorded AI replies, no quota spent) and its own app on port
+5198, creates a confirmed test user `e2e-<random>@example.com` with the service role key, runs the
+journey, then deletes the user's files and the user and stops both servers, even when a step
+fails. The service role key stays in the Node process; it is never passed to Vite or the browser.
+`node e2e/live-run.mjs --servers-only` checks that both servers start, without calling Supabase.
 
 ## How authentication works
 
@@ -186,7 +301,7 @@ cannot skip a cooldown).
 
 - [x] Phase 0: monorepo, environment template, README
 - [x] Module 1: registration, sign-in with lockout, profile and personalization, dashboard
-- [ ] Module 2: AI script, outline and slide generation (Gemini)
+- [ ] Module 2: AI script, outline and slide generation (Gemini). Done so far: foundations, navigation, presentations library, brief and outline, script job
 - [ ] Module 3: live practice and real-time assistance
 - [ ] Module 4: speech intelligence and vocal performance analysis
 - [ ] Modules 5 to 9: body language, facial engagement, content analysis, evaluation and feedback

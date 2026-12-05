@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { isSupabaseConfigured } from './lib/supabase';
 import { ProtectedRoute, PublicOnlyRoute } from './components/RouteGuards';
 import AppLayout from './components/AppLayout';
@@ -8,7 +8,23 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 import DashboardPage from './pages/DashboardPage';
 import ProfilePage from './pages/ProfilePage';
 import ComingSoonPage from './pages/ComingSoonPage';
+import PresentationsPage from './pages/PresentationsPage';
+import NewPresentationPage from './pages/NewPresentationPage';
+import ImportPage from './pages/ImportPage';
+import OutlinePage from './pages/OutlinePage';
+import EditorPage from './pages/EditorPage';
+import ExercisesPage from './pages/ExercisesPage';
 import SetupNotice from './pages/SetupNotice';
+
+const MODULE_3 = 'Module 3 (Live Practice and Real-Time Assistance)';
+const MODULE_10 = 'Module 10 (Video Analysis, Analytics and Historical Tracking)';
+const REPORTS_CRUMB = { label: 'Reports', to: '/reports' };
+
+// Module 1 links (bookmarks, older notifications) still land on the right page.
+function OldReportLink() {
+  const { sessionId } = useParams();
+  return <Navigate to={`/reports/${sessionId}`} replace />;
+}
 
 export default function App() {
   if (!isSupabaseConfigured) return <SetupNotice />;
@@ -26,13 +42,31 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/practice" element={<ComingSoonPage title="AI Practice" module="Module 2 (AI-Powered Coaching and Content Development)" />} />
-          <Route path="/start-recording" element={<ComingSoonPage title="Start Recording" module="Module 3 (Live Practice and Real-Time Assistance)" />} />
-          <Route path="/exercises" element={<ComingSoonPage title="Exercises" module="Module 9 (Feedback and Recommendation System)" />} />
-          <Route path="/upload" element={<ComingSoonPage title="Upload Recording" module="Module 10 (Video Analysis, Analytics and Historical Tracking)" />} />
-          <Route path="/analysis" element={<ComingSoonPage title="Analysis & Feedback" module="Modules 4 to 9 (analysis, evaluation and feedback)" />} />
-          <Route path="/analysis/:sessionId" element={<ComingSoonPage title="Analysis & Feedback" module="Modules 4 to 9 (analysis, evaluation and feedback)" />} />
-          <Route path="/history" element={<ComingSoonPage title="History" module="Module 10 (Video Analysis, Analytics and Historical Tracking)" />} />
+          <Route path="/practice" element={<ComingSoonPage title="Start practice" module={MODULE_3} />} />
+          <Route path="/presentations" element={<PresentationsPage />} />
+          <Route path="/presentations/new" element={<NewPresentationPage />} />
+          <Route path="/presentations/import" element={<ImportPage />} />
+          <Route path="/presentations/:id/outline" element={<OutlinePage />} />
+          <Route path="/presentations/:id" element={<EditorPage />} />
+          <Route path="/presentations/*" element={<Navigate to="/presentations" replace />} />
+          <Route path="/exercises" element={<ExercisesPage />} />
+          <Route path="/upload" element={<ComingSoonPage title="Upload video" module={MODULE_10} />} />
+          <Route path="/reports" element={<ComingSoonPage title="Reports" module={MODULE_10} />} />
+          <Route
+            path="/reports/:sessionId"
+            element={(
+              <ComingSoonPage
+                title="Report"
+                module="Modules 4 to 9 (analysis, evaluation and feedback)"
+                breadcrumb={[REPORTS_CRUMB, { label: 'Report' }]}
+              />
+            )}
+          />
+
+          <Route path="/start-recording" element={<Navigate to="/practice" replace />} />
+          <Route path="/analysis" element={<Navigate to="/reports" replace />} />
+          <Route path="/analysis/:sessionId" element={<OldReportLink />} />
+          <Route path="/history" element={<Navigate to="/reports" replace />} />
         </Route>
       </Route>
 

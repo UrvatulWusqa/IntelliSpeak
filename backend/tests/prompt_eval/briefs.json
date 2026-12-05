@@ -1,0 +1,54 @@
+{
+  "_comment": "The fixed prompt check (spec 7.5): different audiences, 3 to 20 minutes, all four goals, one beginner and one advanced profile. Numbers in topic or notes are the speaker's own; any other figure in the output is flagged.",
+  "briefs": [
+    {
+      "id": "b01", "topic": "Social media and student mental health", "audience": "Classmates",
+      "duration_min": 5, "goal": "inform", "tone": "conversational",
+      "notes": "Mention late-night scrolling and the comparison trap.",
+      "profile": {"skill_level": "beginner", "categories": ["speech_delivery", "pacing_and_pauses"]}
+    },
+    {
+      "id": "b02", "topic": "How photosynthesis turns light into food", "audience": "Teachers or examiners",
+      "duration_min": 8, "goal": "teach", "tone": "formal", "notes": "", "profile": null
+    },
+    {
+      "id": "b03", "topic": "A campus-wide ban on single-use plastic bottles", "audience": "Evaluation panel",
+      "duration_min": 10, "goal": "persuade", "tone": "formal",
+      "notes": "Our survey of 300 students found 62% support a ban. Refill stations cost about 1,500 dollars each.",
+      "profile": {"skill_level": "advanced", "categories": ["content_clarity"]}
+    },
+    {
+      "id": "b04", "topic": "StudyBuddy, an app that matches students for group revision", "audience": "Investors or judges",
+      "duration_min": 3, "goal": "pitch", "tone": "inspiring",
+      "notes": "We are asking for mentoring and a pilot at one university.", "profile": null
+    },
+    {
+      "id": "b05", "topic": "Why everyone should learn basic first aid", "audience": "General public",
+      "duration_min": 12, "goal": "persuade", "tone": "conversational", "notes": "", "profile": null
+    },
+    {
+      "id": "b06", "topic": "How to write a strong paragraph", "audience": "Grade 9 students",
+      "duration_min": 4, "goal": "teach", "tone": "conversational",
+      "notes": "Topic sentence, evidence, explanation, link back.",
+      "profile": {"skill_level": "intermediate", "categories": ["audience_engagement"]}
+    },
+    {
+      "id": "b07", "topic": "Reducing hand-hygiene lapses on night shifts", "audience": "hospital ward staff",
+      "duration_min": 15, "goal": "persuade", "tone": "formal",
+      "notes": "Keep it practical: sanitiser placement, reminders, peer checks.", "profile": null
+    },
+    {
+      "id": "b08", "topic": "An introduction to machine learning without the maths", "audience": "Classmates",
+      "duration_min": 20, "goal": "teach", "tone": "conversational", "notes": "", "profile": null
+    },
+    {
+      "id": "b09", "topic": "IntelliSpeak: AI coaching for presentation practice", "audience": "Evaluation panel",
+      "duration_min": 6, "goal": "pitch", "tone": "inspiring",
+      "notes": "Script generation, live teleprompter, video analysis and personalised exercises.", "profile": null
+    },
+    {
+      "id": "b10", "topic": "The printing press and how it changed Europe", "audience": "Teachers or examiners",
+      "duration_min": 7, "goal": "inform", "tone": "formal", "notes": "", "profile": null
+    }
+  ]
+}

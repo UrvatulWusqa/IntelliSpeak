@@ -1,0 +1,18 @@
+{
+  "_comment": "Recorded-style outline reply for an 8-minute brief on social media and student mental health (the M2-3 mockup). Played back by FakeGateway in tests and in GEMINI_FAKE demo mode.",
+  "input_tokens": 612,
+  "output_tokens": 418,
+  "reply": {
+    "slides": [
+      { "title": "Scrolling into the night", "points": "Open with a question about phone use before sleep" },
+      { "title": "How students use social media", "points": "Main platforms, daily time, why it matters to students" },
+      { "title": "What the research says", "points": "Links to anxiety and low mood; correlation is not causation" },
+      { "title": "Sleep and attention", "points": "Late-night use and notifications breaking focus" },
+      { "title": "The comparison trap", "points": "Curated feeds, fear of missing out, self-esteem" },
+      { "title": "It is not all negative", "points": "Community, support groups, staying in touch" },
+      { "title": "Habits that help", "points": "App timers, phone-free study hours, fewer notifications" },
+      { "title": "What the university can do", "points": "Awareness sessions, counselling, digital wellbeing week" },
+      { "title": "Your one change this week", "points": "Call to action and closing line" }
+    ]
+  }
+}

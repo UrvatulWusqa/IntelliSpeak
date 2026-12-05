@@ -106,3 +106,96 @@ def test_lock_status_null_means_unlocked():
 def test_rpc_failures_raise_unavailable(handler):
     with pytest.raises(SupabaseUnavailable):
         run(make_gateway(handler).lock_status("a@b.co"))
+
+
+SETTLE = {"status": "ok", "counted": True, "model": "m", "input_tokens": 9100, "output_tokens": 3000,
+          "latency_ms": 1200, "gemini_requests": 1}
+
+
+def test_settle_sends_images_sent_only_when_given():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    gateway = make_gateway(handler)
+    run(gateway.settle_ai_usage(7, **SETTLE))
+    run(gateway.settle_ai_usage(7, **SETTLE, images_sent=3))
+    assert "images_sent" not in bodies[0] and bodies[1]["images_sent"] == 3
+
+
+def test_settle_still_works_before_the_images_column_exists():
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "images_sent" in body:
+            return httpx.Response(400, json={"code": "PGRST204", "message": "Could not find the 'images_sent' column"})
+        return httpx.Response(204)
+
+    run(make_gateway(handler).settle_ai_usage(7, **SETTLE, images_sent=3))
+    assert len(bodies) == 2 and bodies[1] == SETTLE
+
+
+def test_import_extracted_reads_the_committed_import():
+    seen = {}
+
+    def handler(request):
+        seen.update(dict(request.url.params))
+        return httpx.Response(200, json=[{"extracted": [{"position": 1, "blocks": ["a"]}]}])
+
+    assert run(make_gateway(handler).import_extracted("p1")) == [{"position": 1, "blocks": ["a"]}]
+    assert (seen["presentation_id"], seen["status"], seen["limit"]) == ("eq.p1", "eq.committed", "1")
+
+
+# -- Coaching (spec 6.9) ----------------------------------------------------------
+
+def test_coaching_reads_use_the_right_filters():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, dict(request.url.params)))
+        return httpx.Response(200, json=[])
+
+    gateway = make_gateway(handler)
+    run(gateway.latest_analysis("u1"))
+    run(gateway.catalog_ids(["steady_pace", "pausing"], "beginner"))
+    run(gateway.user_exercises("u1"))
+    (path, analysis), (_, catalog), (_, exercises) = seen
+    assert path == "/rest/v1/analysis_results"
+    assert (analysis["user_id"], analysis["status"], analysis["order"]) == ("eq.u1", "eq.completed", "created_at.desc")
+    assert analysis["module"] == "in.(speech,body_language,facial,content)"
+    assert (catalog["focus_area"], catalog["skill_levels"], catalog["active"]) == \
+        ("in.(steady_pace,pausing)", "cs.{beginner}", "eq.true")
+    assert "exercise_catalog(" in exercises["select"]
+
+
+def test_save_focus_areas_calls_the_rpc():
+    seen = {}
+
+    def handler(request):
+        seen.update(path=request.url.path, body=json.loads(request.content))
+        return httpx.Response(204)
+
+    run(make_gateway(handler).save_focus_areas("u1", ["pausing"], "profile", "h", "advanced"))
+    assert seen == {"path": "/rest/v1/rpc/save_focus_areas", "body": {
+        "p_user": "u1", "p_areas": ["pausing"], "p_source": "profile", "p_hash": "h", "p_level": "advanced"}}
+
+
+@pytest.mark.parametrize("message", ["not_found", "invalid_state", "no_more_exercises"])
+def test_assign_more_maps_refusals(message):
+    from app.services.supabase_gateway import JobRefused
+
+    gateway = make_gateway(lambda r: httpx.Response(400, json={"code": "P0001", "message": message}))
+    with pytest.raises(JobRefused) as exc:
+        run(gateway.assign_more_exercises("u1", "pausing", "beginner"))
+    assert exc.value.code == message
+
+
+def test_assign_more_returns_the_count_and_other_failures_are_unavailable():
+    assert run(make_gateway(lambda r: httpx.Response(200, json=3)).assign_more_exercises("u1", "pausing", "beginner")) == 3
+    with pytest.raises(SupabaseUnavailable):
+        run(make_gateway(lambda r: httpx.Response(500, json={"message": "boom"}))
+            .assign_more_exercises("u1", "pausing", "beginner"))

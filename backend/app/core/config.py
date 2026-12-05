@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "IntelliSpeak API"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     environment: str = "development"
 
     supabase_url: str = ""
@@ -31,8 +31,42 @@ class Settings(BaseSettings):
     # Read the client IP from X-Forwarded-For. Turn on only behind a trusted proxy.
     trust_proxy_headers: bool = False
 
+    # Module 2: Gemini (spec 7.1). The model names and the two limits below are
+    # placeholders: check the free-plan limits for each model in AI Studio and set
+    # them in .env. The API key lives only in the backend's environment.
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model_main: str = "gemini-2.5-flash"  # outline and script
+    gemini_model_chat: str = "gemini-3.5-flash-lite"  # refine and teleprompter points
+    gemini_rpm: int = 10  # per-minute request limit for the whole project
+    project_daily_requests: int = 200  # 90% of the lowest requests-per-day limit in use
+    # Plays back recorded replies instead of calling Gemini (demo mode, spec 11.1).
+    gemini_fake: bool = False
+    gemini_fixtures_dir: str = str(Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "gemini")
+
+    # Module 2: per-user daily AI limits (FR2.8.1). They reset at midnight Pacific time.
+    user_daily_generations: int = 5
+    user_daily_refines: int = 15
+
+    # Module 2: one speaking rate for every length figure (spec 6.1).
+    speaking_wpm: int = 140
+    # Module 2: fail and refund script jobs lost on a restart (spec 6.3). Runs at
+    # startup and every minute; off in tests.
+    job_sweep_enabled: bool = True
+
+    # Module 2: LibreOffice for .ppt files and slide images (spec 6.7). Empty
+    # SOFFICE_PATH looks in the usual install folders. Without LibreOffice,
+    # imports take .pptx only and slides show as text.
+    soffice_path: str = ""
+    libreoffice_enabled: bool = True
+    # Module 2: delete uploads never imported after 24 hours, and fail slide renders
+    # a restart cut short (spec 6.7). Runs at startup and every hour; off in tests.
+    import_cleanup_enabled: bool = True
+    # Module 2: slide images in the import script request (spec 7.2), sized for the
+    # Gemini free plan: at most this many images per deck, and an estimated input of
+    # at most IMPORT_TOKEN_BUDGET tokens (characters / 4 plus TOKENS_PER_IMAGE each).
+    import_images_max: int = 20
+    import_token_budget: int = 60000
+    tokens_per_image: int = 280
 
     cloudinary_cloud_name: str = ""
     cloudinary_api_key: str = ""

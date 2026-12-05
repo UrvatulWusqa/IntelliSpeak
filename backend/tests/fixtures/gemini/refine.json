@@ -1,0 +1,9 @@
+{
+  "_comment": "Recorded-style refine reply. In GEMINI_FAKE demo mode it asks a question, because a proposal must quote the slide's own text; tests queue their own replies.",
+  "input_tokens": 840,
+  "output_tokens": 46,
+  "reply": {
+    "reply": "Happy to help. Which part should I change: the title, the bullets, or a passage of the script? You can also select the words you want rewritten.",
+    "proposal": null
+  }
+}

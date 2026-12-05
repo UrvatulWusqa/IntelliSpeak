@@ -3,28 +3,29 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { BellRing, ChevronDown, ChevronRight, LogOut, Menu, Settings, Video, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { EXTRA_TITLES, NAV_ITEMS, initials } from '../lib/constants';
+import { NAV_ITEMS, PAGE_TITLES, REMINDER_SHOWN_KEY, initials } from '../lib/constants';
 import Logo from './Logo';
 import NotificationBell from './NotificationBell';
 import CooldownIndicator, { CooldownProvider, formatHHMM, useCooldown } from './CooldownIndicator';
+import { PageMetaContext } from './PageMeta';
 
-// FR2.2, UI-3.3: Start Recording is on every screen but locked during a cooldown.
-function StartRecordingButton() {
+// FR2.7.1, UI-3.3: Start practice is on every screen but locked during a cooldown.
+function StartPracticeButton() {
   const { active, remaining } = useCooldown();
   const navigate = useNavigate();
   return (
-    <div className="start-recording">
+    <div className="start-practice">
       <button
         type="button"
         className="btn btn-primary btn-block"
         disabled={active}
-        aria-describedby={active ? 'start-recording-locked' : undefined}
-        onClick={() => navigate('/start-recording')}
+        aria-describedby={active ? 'start-practice-locked' : undefined}
+        onClick={() => navigate('/practice')}
       >
-        <Video size={18} aria-hidden="true" /> Start Recording
+        <Video size={18} aria-hidden="true" /> Start practice
       </button>
       {active && (
-        <p id="start-recording-locked" className="small muted">
+        <p id="start-practice-locked" className="small muted">
           Available in {formatHHMM(remaining)}. Review your feedback or do an exercise meanwhile.
         </p>
       )}
@@ -57,7 +58,7 @@ function Sidebar({ profile, user }) {
         </button>
       </div>
       <div className="sidebar-body" id="sidebar-body">
-        <StartRecordingButton />
+        <StartPracticeButton />
         <nav>
           <ul>
             {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
@@ -70,11 +71,11 @@ function Sidebar({ profile, user }) {
             ))}
           </ul>
         </nav>
-        <Link to="/profile" className="sidebar-user" aria-label="Open your profile">
+        <Link to="/profile" className="sidebar-user">
           <span className="avatar" aria-hidden="true">{initials(profile?.full_name, user?.email)}</span>
           <span className="sidebar-user-text">
-            <strong>{profile?.full_name || 'Your account'}</strong>
-            <span>{user?.email}</span>
+            <strong>{profile?.full_name || user?.email || 'Your account'}</strong>
+            <span>Profile &amp; settings</span>
           </span>
           <ChevronRight size={16} aria-hidden="true" />
         </Link>
@@ -133,13 +134,21 @@ function AccountMenu({ profile, user, onSignOut }) {
   );
 }
 
-function Header({ title, profile, user, onSignOut }) {
+// "IntelliSpeak / Page" on every page. Inner pages that pass a breadcrumb
+// through usePageMeta get their extra levels in the same style.
+function Header({ title, breadcrumb, profile, user, onSignOut }) {
+  const trail = breadcrumb?.length ? breadcrumb : [{ label: title }];
+  const last = trail.length - 1;
   return (
     <header className="topbar">
       <nav aria-label="Breadcrumb" className="breadcrumb">
         <ol>
           <li><Link to="/dashboard">IntelliSpeak</Link></li>
-          <li aria-current="page"><strong>{title}</strong></li>
+          {trail.map((item, i) => (
+            <li key={`${i}-${item.label}`} aria-current={i === last ? 'page' : undefined}>
+              {i === last ? <strong>{item.label}</strong> : <Link to={item.to}>{item.label}</Link>}
+            </li>
+          ))}
         </ol>
       </nav>
       <div className="topbar-actions">
@@ -151,7 +160,6 @@ function Header({ title, profile, user, onSignOut }) {
   );
 }
 
-const REMINDER_SHOWN_KEY = 'intellispeak.reminderShown';
 const REMINDER_AFTER_DAYS = 3;
 
 // FR14.6, E16: a gentle reminder when the user comes back, if turned on.
@@ -201,11 +209,24 @@ export default function AppLayout() {
   const { profile, user, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const current = [...NAV_ITEMS, ...EXTRA_TITLES].find((i) => location.pathname.startsWith(i.to));
+  // Title and breadcrumb set by the current page (usePageMeta), else from the sidebar.
+  const [meta, setMeta] = useState(null);
+  const title = meta?.title ?? PAGE_TITLES.find((i) => location.pathname.startsWith(i.to))?.label;
 
   useEffect(() => {
-    document.title = current ? `${current.label} · IntelliSpeak` : 'IntelliSpeak';
-  }, [current]);
+    document.title = title ? `${title} · IntelliSpeak` : 'IntelliSpeak';
+  }, [title]);
+
+  // The top bar's height, for sticky panels below it (the editor's AI chat).
+  useEffect(() => {
+    const bar = document.querySelector('.topbar');
+    if (!bar) return undefined;
+    const observer = new ResizeObserver(() => {
+      document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
 
   // A new page starts at the top, not at the previous page's scroll position.
   // Braces matter: newer browsers return a Promise from scrollTo, and an effect may only return a cleanup function.
@@ -220,18 +241,21 @@ export default function AppLayout() {
   };
 
   return (
-    <CooldownProvider>
-      <a href="#main" className="skip-link">Skip to content</a>
-      <div className="app-shell">
-        <Sidebar profile={profile} user={user} />
-        <div className="app-main">
-          <Header title={current?.label ?? 'IntelliSpeak'} profile={profile} user={user} onSignOut={handleSignOut} />
-          <main className="page" id="main" tabIndex={-1}>
-            <PracticeReminder profile={profile} />
-            <Outlet />
-          </main>
+    <PageMetaContext.Provider value={setMeta}>
+      <CooldownProvider>
+        <a href="#main" className="skip-link">Skip to content</a>
+        <div className="app-shell">
+          <Sidebar profile={profile} user={user} />
+          <div className="app-main">
+            <Header title={title ?? 'IntelliSpeak'} breadcrumb={meta?.breadcrumb} profile={profile} user={user}
+              onSignOut={handleSignOut} />
+            <main className="page" id="main" tabIndex={-1}>
+              <PracticeReminder profile={profile} />
+              <Outlet />
+            </main>
+          </div>
         </div>
-      </div>
-    </CooldownProvider>
+      </CooldownProvider>
+    </PageMetaContext.Provider>
   );
 }
