@@ -9,6 +9,18 @@ import { writeFileSync } from 'node:fs';
 const DECK_URL = /\/presentations\/([0-9a-f-]{36})$/;
 const RENAMED = 'How students really use social media';
 
+// Waits for the page to move on, but fails at once with the page's own message
+// when it shows an error instead (rather than waiting out the whole timeout).
+async function moveOn(page, url, timeout, what) {
+  const alert = page.locator('.alert-error, .job-failed').first();
+  await Promise.race([
+    page.waitForURL(url, { timeout }),
+    alert.waitFor({ timeout }).then(async () => {
+      throw new Error(`${what}: the page showed "${(await alert.innerText()).trim().replace(/\s+/g, ' ')}"`);
+    }),
+  ]);
+}
+
 export async function briefToOutline({ page, base, check, shot }) {
   await page.goto(`${base}/presentations/new`);
   await page.locator('#topic').fill('Social media and student mental health');
@@ -16,7 +28,7 @@ export async function briefToOutline({ page, base, check, shot }) {
   await page.getByRole('button', { name: 'Persuade', exact: true }).click();
   await shot('flow-1-brief');
   await page.getByRole('button', { name: /Create outline/ }).click();
-  await page.waitForURL(/\/presentations\/[0-9a-f-]{36}\/outline$/, { timeout: 60000 });
+  await moveOn(page, /\/presentations\/[0-9a-f-]{36}\/outline$/, 60000, 'creating the outline');
   const id = page.url().match(/presentations\/([0-9a-f-]{36})\/outline/)[1];
   await page.locator('.outline-title').first().waitFor();
   const count = await page.locator('.outline-title').count();
@@ -25,15 +37,21 @@ export async function briefToOutline({ page, base, check, shot }) {
 }
 
 export async function editOutline({ page, check, shot }) {
-  await page.getByLabel('Slide 2 title').fill(RENAMED);
+  const field = page.getByLabel('Slide 2 title', { exact: true });
+  await field.fill(RENAMED);
   await page.getByText('Saved', { exact: true }).waitFor({ timeout: 15000 });
-  check(await page.getByLabel('Slide 2 title').inputValue() === RENAMED, 'outline: slide 2 renamed and saved');
+  // The list may re-render from the server's copy after the save; give it a moment to settle.
+  const value = await page.waitForFunction((want) => {
+    const input = document.querySelector('input[aria-label="Slide 2 title"]');
+    return input && input.value === want ? input.value : false;
+  }, RENAMED, { timeout: 5000 }).then((h) => h.jsonValue()).catch(() => field.inputValue());
+  check(value === RENAMED, `outline: slide 2 renamed and saved (field shows "${value}")`);
   await shot('flow-2-outline');
 }
 
 export async function writeScript({ page, check, shot }, id) {
   await page.getByRole('button', { name: /Write the script/ }).click();
-  await page.waitForURL(DECK_URL, { timeout: 120000 });
+  await moveOn(page, DECK_URL, 120000, 'writing the script');
   check(page.url().endsWith(`/presentations/${id}`), 'script: the finished job opens the editor');
   await page.locator('.editor-page .slide-frame').waitFor();
   await page.goto(page.url().replace(/\?.*$/, '') + '?slide=2');
@@ -56,6 +74,7 @@ export async function refine({ page, check, shot, live }) {
   if (live) {
     // GEMINI_FAKE's refine reply asks a question rather than proposing a change.
     await shot('flow-4-chat');
+    await page.getByRole('button', { name: 'Close the AI chat' }).click();
     return;
   }
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -67,10 +86,14 @@ export async function refine({ page, check, shot, live }) {
 }
 
 export async function exportDeck({ page, check }, outDir) {
-  const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout: 60000 }),
-    page.getByRole('button', { name: /Export \.pptx/ }).click(),
-  ]);
+  // Export is a button when the header has room, otherwise an item in the "⋯" menu.
+  const button = page.getByRole('button', { name: /Export \.pptx/ });
+  const click = async () => {
+    if (await button.isVisible()) return button.click();
+    await page.getByRole('button', { name: 'More options for this presentation' }).click();
+    return page.getByRole('menuitem', { name: /Export \.pptx/ }).click();
+  };
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), click()]);
   const name = download.suggestedFilename();
   const path = `${outDir}${name}`;
   await download.saveAs(path);
@@ -87,7 +110,7 @@ export async function importWithNotes({ page, base, check, shot }, file) {
   await page.getByRole('radio', { name: /Use my speaker notes/ }).check();
   await shot('flow-5-import');
   await page.getByRole('button', { name: /^Import/ }).click();
-  await page.waitForURL(DECK_URL, { timeout: 60000 });
+  await moveOn(page, DECK_URL, 60000, 'importing');
   await page.getByRole('heading', { name: 'From your file' }).waitFor();
   check(true, 'import: the deck opens in the editor with its text read-only');
   const script = await page.locator('#slide-script').inputValue();
@@ -101,7 +124,10 @@ async function tick(page, checkbox) {
   const saved = page.waitForResponse((r) => r.url().includes('/rest/v1/user_exercises') && r.request().method() === 'PATCH');
   await checkbox.check();
   const res = await saved;
-  return res.ok();
+  const body = await res.text().catch(() => '');
+  const ok = res.ok() && body.includes('exercise_id');
+  if (!ok) console.log(`   ! tick not saved: ${res.status()} ${body.slice(0, 200)}`);
+  return ok;
 }
 
 export async function exercises({ page, base, check, shot }) {

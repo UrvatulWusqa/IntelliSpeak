@@ -16,15 +16,26 @@ export default function useCoaching(userId) {
   const [loadError, setLoadError] = useState(null);
   const [moreBusy, setMoreBusy] = useState(null); // area key while "Get 3 more" runs
   const saving = useRef(new Set());
+  // Only the newest load may apply its reply (React runs the mount effect twice
+  // in development), and ticks made while it was in flight are kept on top of it,
+  // so a slower reply never unticks a box the user has just ticked.
+  const latest = useRef(0);
+  const ticksSinceLoad = useRef(new Map());
 
   const load = useCallback(async () => {
+    const request = ++latest.current;
+    ticksSinceLoad.current = new Map();
     setState('loading');
     try {
       const body = await apiGet('/api/content/coaching');
+      if (request !== latest.current) return;
+      let list = body.focus_areas;
+      for (const [id, done] of ticksSinceLoad.current) list = setCompleted(list, id, done);
       setSource(body.source);
-      setAreas(body.focus_areas);
+      setAreas(list);
       setState('ready');
     } catch (err) {
+      if (request !== latest.current) return;
       setLoadError(err);
       setState('error');
     }
@@ -32,11 +43,13 @@ export default function useCoaching(userId) {
 
   useEffect(() => {
     if (userId) load();
+    return () => { latest.current += 1; };
   }, [userId, load]);
 
   const toggle = useCallback(async (exerciseId, completed) => {
     if (saving.current.has(exerciseId)) return;
     saving.current.add(exerciseId);
+    ticksSinceLoad.current.set(exerciseId, completed);
     setAreas((list) => setCompleted(list, exerciseId, completed));
     const { data, error } = await supabase
       .from('user_exercises')
@@ -46,6 +59,7 @@ export default function useCoaching(userId) {
       .select('exercise_id');
     saving.current.delete(exerciseId);
     if (error || !data?.length) {
+      ticksSinceLoad.current.set(exerciseId, !completed);
       setAreas((list) => setCompleted(list, exerciseId, !completed));
       toast('Your tick wasn’t saved. Check your connection and try again.', 'error');
     }

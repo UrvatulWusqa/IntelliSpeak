@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
 const SLIDE_COLUMNS = 'id, position, title, bullets, script, talking_points, points_stale, layout, layout_data, word_count, '
@@ -11,12 +11,18 @@ export default function usePresentation(id) {
   const [presentation, setPresentation] = useState(null);
   const [slides, setSlides] = useState([]);
   const [state, setState] = useState('loading'); // loading | ready | not_found | error
+  // Only the newest load may apply its reply. Otherwise an older, slower reply
+  // (React runs the mount effect twice in development, and reloads can overlap)
+  // lands after the user has typed and puts the old text back.
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++latest.current;
     const [deck, rows] = await Promise.all([
       supabase.from('presentations').select('*').eq('id', id).maybeSingle(),
       supabase.from('presentation_slides').select(SLIDE_COLUMNS).eq('presentation_id', id).order('position'),
     ]);
+    if (request !== latest.current) return;
     if (deck.error || rows.error) return setState('error');
     if (!deck.data) return setState('not_found');
     setPresentation(deck.data);
@@ -35,6 +41,7 @@ export default function usePresentation(id) {
         () => setState('not_found'))
       .subscribe();
     return () => {
+      latest.current += 1; // a load still in flight no longer applies
       supabase.removeChannel(channel);
     };
   }, [id, load]);

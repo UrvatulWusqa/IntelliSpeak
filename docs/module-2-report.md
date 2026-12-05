@@ -1,7 +1,7 @@
 # IntelliSpeak: Module 2 Implementation Report
 
 **Module:** AI-Powered Coaching and Content Development (SRS Module 2: FE-1 to FE-7, mockups M2-1 to M2-7)
-**Branch:** `module-2`, not yet committed or pushed
+**Branch:** `module-2`, committed (not yet merged into `main`)
 **Date:** 5 December 2026
 **Specification:** `docs/module-2/MODULE2_SPEC.md` (updated as each phase was built)
 
@@ -22,14 +22,14 @@ Module 2 is implemented in all eight phases of the build plan (spec 10.1). It co
 
 | Check | Result |
 | --- | --- |
-| Backend tests (pytest) | 621 passed (42 before Module 2), including database tests on a throwaway Postgres |
+| Backend tests (pytest) | 627 passed (42 before Module 2), including database tests on a throwaway Postgres |
 | Frontend tests (vitest) | 182 passed (22 before Module 2) |
 | Frontend production build | Succeeds |
 | Full journey in the browser, mocked backends | Passed: brief, outline edit, script, editor, chat apply, export download, import with notes, ticking exercises and reloading, "Get 3 more" |
 | Layout check, 7 pages at 1920, 1366, 820 and 390 px and 200% zoom | All 35 combinations pass: no sideways scrolling, cut-off controls, controls under 24 px or page errors |
-| Live journey against the real Supabase project | Script ready; to be run once the last three migrations are applied (section 11) |
-| 10-brief prompt check with the real Gemini API | Harness ready and tested; to be run by hand (section 8) |
-| Database migrations | 8 new; the first five are applied to the live project, the last three are waiting (section 11) |
+| Live journey against the real Supabase project | Passed twice in a row on 5 December 2026, with nothing left behind (section 8) |
+| 10-brief prompt check with the real Gemini API | Harness ready and tested; not yet run, waiting for room in the free plan's daily limit (section 8) |
+| Database migrations | 8 new, all applied to the live project and checked against the local files (section 11) |
 
 Size of the change: 21 files modified (about 1,450 lines added, 120 removed, not counting `package-lock.json`) and about 150 new files (about 21,500 lines, of which about 8,900 are tests and browser checks), plus the specification and mockups in `docs/module-2/`.
 
@@ -225,7 +225,7 @@ Eight new migrations in `supabase/migrations/`, applied in filename order:
 
 ## 8. Testing and verification
 
-1. **Automated tests:** 621 backend and 182 frontend tests, all passing. The production build succeeds.
+1. **Automated tests:** 627 backend and 182 frontend tests, all passing. The production build succeeds.
    - **Database tests** (`backend/tests/db`) start a throwaway Postgres cluster, apply all ten migrations and check the RLS and grant rules, the quota functions (including two connections racing for the last slot), the triggers, and every database function.
    - **Coaching tests** cover each profile rule, the repeats, the beginner default, the analysed-session path, the "no reshuffle" hash, the skill-level filter and both routes.
 2. **Full journey in the browser, mocked backends** (`npm run check:flow`):
@@ -243,12 +243,13 @@ Eight new migrations in `supabase/migrations/`, applied in filename order:
 5. **Live journey** (`npm run check:live`, ready to run):
    - **Setup:** starts its own backend with `GEMINI_FAKE=1` and its own app, creates a temporary confirmed test user with the service key (kept in the Node process only), and runs the same steps against the real project.
    - **Cleanup:** deletes the user's files and the user afterwards, even when a step fails.
-   - **Status:** only the server start-up and stop have been run so far (`--servers-only`), because it needs the last three migrations.
+   - **Safety:** every step has a time limit with a clear message, long steps print progress every 10 s, a step fails at once when the page shows an error, and Ctrl+C still runs the cleanup. `--steps=presentation,import,exercises` runs only some parts.
+   - **Result:** all 18 checks passed in two runs in a row on 5 December 2026. A read-only query afterwards found no `@example.com` users and no leftover profiles, presentations, `ai_usage` rows or stored files.
 6. **Prompt check** (`python -m tests.prompt_eval`, ready to run):
    - **Briefs:** 10 fixed briefs covering 7 audiences (five fixed, two in the user's own words), 3 to 20 minutes, all four goals, and beginner, intermediate and advanced profiles.
    - **Method:** each brief goes through the app's own outline, script and length-fix code.
    - **Report:** a Markdown report with slide count, length within ±15%, and figures that aren't in the brief, plus hints for readability and transitions and a box for the reviewer.
-   - **Status:** the harness has its own tests with recorded replies. It hasn't been run against the real API yet: the owner runs it.
+   - **Status:** the harness has its own tests with recorded replies. It hasn't been run against the real API yet. It uses up to 30 requests on the main model, so it runs only when AI Studio shows room for that plus a margin of 30.
 
 ---
 
@@ -268,6 +269,9 @@ Eight new migrations in `supabase/migrations/`, applied in filename order:
 | Imports would fail before the image-count migration is applied | Saving `images_sent` to a column that doesn't exist yet | The backend retries without it and logs a warning |
 | The import page scrolled sideways on desktop | The hidden file input was 1,366 px wide: the general input width rule beat the screen-reader-only class | `.sr-only` now always wins; found by the new layout check |
 | Daily limits failed on Windows | Windows Python has no time-zone database | `tzdata` added to the requirements |
+| Demo mode failed for most talk lengths (found by the live journey) | The recorded outline has 9 slides; a 5-minute talk needs 6 ± 1, so the reply was rejected | Demo mode fits the recorded outline and script to the requested slide count |
+| A renamed outline title sometimes snapped back | React loads the page twice in development, and the slower reply overwrote the typing | Only the newest load applies its reply |
+| A ticked exercise sometimes showed as unticked | The same double load replaced the list after a tick | Only the newest load applies, and ticks made while it ran are kept |
 
 ---
 
@@ -292,14 +296,12 @@ Eight new migrations in `supabase/migrations/`, applied in filename order:
 | Step | Status |
 | --- | --- |
 | Migrations `20261204` to `20261208` (content, outline, script job, editor, chat) | Applied to the live project |
-| Migration `20261209000000_module2_import.sql` | **To apply.** Until then the Import button fails with a 503 |
-| Migration `20261210000000_module2_import_images.sql` | **To apply.** Until then the image count isn't recorded (imports still work) |
-| Migration `20261211000000_module2_coaching.sql` | **To apply.** Until then the Exercises page says it can't reach the database |
+| Migrations `20261209` to `20261211` (import, image count, coaching) | Applied to the live project; functions and grants match the local files |
 | Gemini key and model names in `.env` | Set; check the free-plan limits in AI Studio and adjust `GEMINI_RPM` and `PROJECT_DAILY_REQUESTS` if they changed |
 | LibreOffice 7.6 or later on the backend machine | Optional; installed on the development machine |
 | Exercise catalogue (60 texts) | To confirm: the team reviews the wording (spec 6.9) |
-| Live journey, `npm run check:live` | To run after the three migrations |
-| Prompt check, `python -m tests.prompt_eval` | To run by hand (about 20 to 30 Gemini requests) |
+| Live journey, `npm run check:live` | Passed (section 8) |
+| Prompt check, `python -m tests.prompt_eval` | To run when the free plan has room (up to 30 Gemini requests) |
 
 Full instructions are in the README under **Setup**.
 
@@ -319,10 +321,9 @@ Full instructions are in the README under **Setup**.
 
 **Next steps**
 
-1. Apply migrations `20261209`, `20261210` and `20261211` in the Supabase SQL Editor, in that order.
-2. Run `npm run check:live` from `frontend/`, and `python -m tests.prompt_eval` from `backend/`, then read the prompt report (spec 10.3 asks for no invented figures and lengths within ±15%).
-3. Have the team review the 60 exercise texts.
-4. Review the changes in VS Code's Source Control panel, then commit to `module-2` and open a pull request into `main`.
-5. Begin **Module 3**: live practice with the teleprompter, which reads the per-slide scripts, talking points and slide pictures built here.
+1. Run `python -m tests.prompt_eval` from `backend/` when the free plan has room, then read the prompt report (spec 10.3 asks for no invented figures and lengths within ±15%).
+2. Have the team review the 60 exercise texts.
+3. Open a pull request from `module-2` into `main`.
+4. Begin **Module 3**: live practice with the teleprompter, which reads the per-slide scripts, talking points and slide pictures built here.
 
 **Housekeeping:** browser-check screenshots are written to `frontend/e2e/screenshots/` (ignored by git), and prompt reports to `backend/tests/prompt_eval/reports/`.

@@ -16,12 +16,44 @@ the real gateway does, so a fixture that drifts from the schema fails loudly.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from app.services.llm.gemini_gateway import AIError, Content, GenResult
+
+
+# An imported deck's script reply is the AI script's minus layouts, so the
+# recorded script serves for both (the extra fields are ignored).
+FIXTURE_FALLBACK = {"import_script": "script"}
+_WANTED = re.compile(r"exactly (\d+) slides")
+
+
+def wanted_slides(contents: list[Content]) -> int | None:
+    """The slide count the prompt asks for ("Write exactly 6 slides."), if any."""
+    for part in contents:
+        if isinstance(part, str) and (m := _WANTED.search(part)):
+            return int(m.group(1))
+    return None
+
+
+def fit_slides(reply: dict[str, Any], n: int) -> dict[str, Any]:
+    """A recorded deck resized to n slides: the first and last kept, the middle ones
+    repeated or dropped, positions renumbered. Demo mode then works for any length."""
+    slides = reply.get("slides")
+    if not isinstance(slides, list) or len(slides) < 2 or len(slides) == n or n < 2:
+        return reply
+    middle = slides[1:-1] or slides[:1]
+    resized = [slides[0], *(middle[i % len(middle)] for i in range(n - 2)), slides[-1]]
+    out = []
+    for position, slide in enumerate(resized, start=1):
+        slide = dict(slide)
+        if "position" in slide:
+            slide["position"] = position
+        out.append(slide)
+    return {**reply, "slides": out}
 
 
 class FakeGateway:
@@ -37,9 +69,12 @@ class FakeGateway:
         if self.fixtures_dir is None:
             return None
         path = self.fixtures_dir / f"{kind}.json"
+        if not path.is_file() and kind in FIXTURE_FALLBACK:
+            path = self.fixtures_dir / f"{FIXTURE_FALLBACK[kind]}.json"
         if not path.is_file():
             return None
         return json.loads(path.read_text(encoding="utf-8"))
+
 
     async def generate_json(
         self,
@@ -80,6 +115,9 @@ class FakeGateway:
             record = self._fixture(kind)
             if record is None:
                 raise AIError("ai_unavailable", requests=0, reason=f"no fake reply for {kind}")
+            n = wanted_slides(contents)
+            if n is not None:
+                record = {**record, "reply": fit_slides(record["reply"], n)}
 
         try:
             parsed = schema.model_validate(record["reply"])
