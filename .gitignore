@@ -17,6 +17,10 @@ venv/
 .pytest_cache/
 .ruff_cache/
 
+# Module 4 dev media: recordings of real people and their transcripts stay local
+backend/samples/
+backend/analysis/dev/transcripts/*.json
+
 # Supabase local
 supabase/.branches/
 supabase/.temp/

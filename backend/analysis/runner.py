@@ -1,0 +1,127 @@
+"""Runs one claimed analysis run end to end (spec 6.1 and 7).
+
+Claim, heartbeat every 15 s, download the audio, run the pipeline, save the
+transcript (before any metric, spec 6.4) and the result, then end the run.
+Never raises: every outcome ends in ``end_run`` or leaves the run to the
+watchdog. Logs carry ids, durations and error codes only (spec 9).
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+
+from analysis.jobs import AudioStore, JobClient, JobStoreError
+from analysis.pipeline import SAVE, PipelineError, run_pipeline
+from analysis.transcribe import Transcriber
+
+log = logging.getLogger("analysis.runner")
+HEARTBEAT_S = 15.0
+SPEECH_SCORING_VERSION = "speech-1"
+
+
+class RunCancelled(Exception):
+    """The run is no longer ours (re-queued or failed by the watchdog, or the session was deleted)."""
+
+
+class Heartbeat:
+    def __init__(self, jobs: JobClient, run_id: str, interval_s: float = HEARTBEAT_S):
+        self.jobs, self.run_id, self.interval_s = jobs, run_id, interval_s
+        self.lost = threading.Event()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name=f"heartbeat-{run_id[:8]}", daemon=True)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.interval_s):
+            try:
+                if not self.jobs.heartbeat(self.run_id):
+                    self.lost.set()
+                    return
+            except JobStoreError as exc:  # a missed beat is fine; the watchdog allows 2 minutes
+                log.warning("heartbeat failed run=%s error=%s", self.run_id, exc)
+
+    def __enter__(self) -> Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        self._thread.join(timeout=2)
+
+
+def run_claimed(run_id: str, runner: str, *, jobs: JobClient, store: AudioStore, transcriber: Transcriber,
+                heartbeat_s: float = HEARTBEAT_S) -> str:
+    """Claims ``run_id`` and processes it. Returns the run's status afterwards,
+    ``not_claimed`` when it was no longer queued, or ``cancelled``/``error``."""
+    try:
+        run = jobs.claim_run(run_id, runner)
+    except JobStoreError as exc:
+        log.error("claim failed run=%s error=%s", run_id, exc)
+        return "error"
+    if run is None:
+        log.info("run not claimed run=%s", run_id)
+        return "not_claimed"
+    return process(run, jobs=jobs, store=store, transcriber=transcriber, heartbeat_s=heartbeat_s)
+
+
+def process(run: dict[str, Any], *, jobs: JobClient, store: AudioStore, transcriber: Transcriber,
+            heartbeat_s: float = HEARTBEAT_S) -> str:
+    run_id, session_id, user_id = run["id"], run["session_id"], run["user_id"]
+    started = time.perf_counter()
+    log.info("run started run=%s session=%s attempt=%s", run_id, session_id, run.get("attempts"))
+
+    with Heartbeat(jobs, run_id, heartbeat_s) as beat:
+        def progress(value: int, label: str) -> None:
+            if beat.lost.is_set() or not jobs.set_progress(run_id, value, label):
+                raise RunCancelled()
+
+        metrics: dict[str, int] = {}
+        try:
+            session = jobs.session_media(session_id)
+            if not session.get("audio_key"):
+                raise PipelineError("internal_error", "session has no audio")
+            download = time.perf_counter()
+            wav = store.download(session["audio_key"])
+            metrics["download"] = round((time.perf_counter() - download) * 1000)
+
+            outcome = run_pipeline(wav, transcriber, progress)
+            metrics.update(outcome.metrics_ms)
+
+            progress(SAVE.progress, SAVE.label)
+            save = time.perf_counter()
+            jobs.save_transcript(outcome.transcript.row(session_id, user_id))
+            if outcome.result is not None:
+                jobs.save_result({"session_id": session_id, "user_id": user_id, "module": "speech",
+                                  "status": "completed", "score": outcome.result.get("score"),
+                                  "metrics": outcome.result, "scoring_version": SPEECH_SCORING_VERSION,
+                                  "error_message": None})
+            metrics["save"] = round((time.perf_counter() - save) * 1000)
+            metrics["run_total"] = round((time.perf_counter() - started) * 1000)
+            status = jobs.end_run(run_id, "done", metrics=metrics)
+            log.info("run ended run=%s status=%s ms=%s skipped=%s", run_id, status, metrics["run_total"],
+                     ",".join(outcome.skipped_steps))
+            return status
+        except RunCancelled:
+            log.warning("run cancelled run=%s", run_id)
+            return "cancelled"
+        except PipelineError as exc:
+            return _fail(jobs, run_id, exc.code, exc.retryable, metrics, started)
+        except JobStoreError as exc:
+            log.error("store error run=%s error=%s", run_id, exc)
+            return _fail(jobs, run_id, "internal_error", True, metrics, started)
+        except Exception as exc:  # noqa: BLE001 - a runner must never die on one run
+            log.exception("unexpected error run=%s type=%s", run_id, type(exc).__name__)
+            return _fail(jobs, run_id, "internal_error", True, metrics, started)
+
+
+def _fail(jobs: JobClient, run_id: str, code: str, retryable: bool, metrics: dict[str, int], started: float) -> str:
+    metrics["run_total"] = round((time.perf_counter() - started) * 1000)
+    try:
+        status = jobs.end_run(run_id, "failed", error=code, metrics=metrics, retryable=retryable)
+    except Exception as exc:  # noqa: BLE001 - the watchdog will re-queue or fail it
+        log.error("end_run failed run=%s error=%s", run_id, exc)
+        return "error"
+    log.info("run failed run=%s code=%s status=%s", run_id, code, status)
+    return status

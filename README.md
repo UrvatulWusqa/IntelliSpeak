@@ -33,6 +33,10 @@ backend/               FastAPI service
   app/services/llm/    Gemini gateway and the fake used in tests and demo mode
   app/services/content/  Timing maths and daily AI limits
   tests/               pytest suite (tests/db: migration tests on a throwaway Postgres)
+  analysis/            Module 4 speech pipeline (runs on Modal or a local GPU), its Dockerfile and dev tools
+  modal_app/           Modal app: analyze_session job, analyze_file and the model benchmark
+  scripts/r2_setup.py  One-off R2 bucket CORS and lifecycle setup
+  samples/             Your own test recordings (git-ignored)
 shared/                Data shared by the backend and the frontend (timing cases, slide-design themes)
 supabase/migrations/   SQL schema, applied in filename order
 .env.example           Every environment variable the project uses
@@ -235,6 +239,39 @@ Markdown report to `tests/prompt_eval/reports/`. The report checks slide count, 
 and figures that aren't in the brief; a person then reads each script for readability and
 transitions. Nothing is saved to Supabase, but the requests do count against the free plan's daily
 Gemini limit, so run it at most once a day. `pytest` covers the harness itself with recorded replies.
+
+#### Module 4 analysis (Modal, development)
+
+Speech analysis runs on [Modal](https://modal.com) (a T4 GPU); the backend and frontend stay on the
+laptop. Everything below runs from `backend/` with the dev requirements installed
+(`pip install -r requirements-dev.txt`).
+
+1. **Modal:** `python -m modal setup` once, then use the `dev` environment for everything while
+   developing (`main` is for the deployed app). Create the two secrets in each environment from
+   your `.env` values: `intellispeak-supabase` (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) and
+   `intellispeak-r2` (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`: the
+   object-only key, never the admin one). Use `--from-json` with a temporary file so keys never go
+   on the command line, then delete the file.
+2. **R2 bucket (once):** with an R2 admin token in `R2_ADMIN_ACCESS_KEY_ID` /
+   `R2_ADMIN_SECRET_ACCESS_KEY`, run `python scripts/r2_setup.py --dry-run`, then without
+   `--dry-run`. It sets CORS for `CORS_ORIGINS` and deletes objects after 15 days. Delete the admin
+   token afterwards.
+3. **Test clips:** put recordings in `backend/samples/` (git-ignored) and convert them to the WAV
+   the browser will upload: `python -m analysis.dev.to_wav samples/talk.mp4`.
+4. **Commands** (each takes `--env dev`):
+
+```bash
+python -m modal deploy --env dev modal_app/analysis_app.py     # the job function the backend spawns
+python -m modal serve  --env dev modal_app/analysis_app.py     # reloads on code changes
+python -m modal run    --env dev modal_app/analysis_app.py::analyze_file --path samples/talk.wav --save-transcript
+python -m modal run    --env dev modal_app/analysis_app.py::benchmark   # spec 10.3, writes docs/module-4/benchmark-results.md
+python -m analysis.dev.replay talk                             # CPU only, from the saved transcript
+```
+
+Modal's free credit is small, so use 1- to 2-minute clips, save transcripts once and work on the
+metrics with `replay`, which costs nothing. Saved transcripts (`analysis/dev/transcripts/*.json`)
+contain real speech and are git-ignored. The first `modal run` builds the image from
+`analysis/Dockerfile` (models are downloaded and converted then); later code changes don't rebuild it.
 
 ### 5. Frontend
 
