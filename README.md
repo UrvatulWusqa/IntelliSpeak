@@ -68,6 +68,9 @@ Module 1 (User Registration, Profile and Personalization) covers mockups M1, M2 
 
 ## Setup
 
+Just want to run it? [RUNNING.md](RUNNING.md) is a short step-by-step guide with a troubleshooting
+table. The steps below are the full setup, including a new Supabase project.
+
 ### 1. Environment variables
 
 ```bash
