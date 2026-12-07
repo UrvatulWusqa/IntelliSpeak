@@ -40,7 +40,7 @@ if (BACKEND / "analysis").is_dir() and str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))  # so the analysis package can be mounted
 
 APP_NAME = "intellispeak-analysis"
-RUN_MODEL = os.environ.get("CRISPER_MODEL", "medium")
+RUN_MODEL = os.environ.get("CRISPER_MODEL", "turbo")
 BENCH_MODELS = ("medium", "turbo", "large")
 T4_USD_PER_S = 0.000164  # Modal's T4 price, for the benchmark's cost estimate
 BOOTED = time.time()
@@ -102,7 +102,7 @@ def transcribe_file(wav: bytes) -> dict:
     from analysis.pipeline import run_pipeline
     from analysis.transcribe import Transcriber
 
-    transcriber = Transcriber(os.environ.get("CRISPER_MODEL", "medium"), "ct2", "cuda")
+    transcriber = Transcriber(os.environ.get("CRISPER_MODEL", "turbo"), "ct2", "cuda")
     outcome = run_pipeline(wav, transcriber, lambda progress, label: None)
     return {"transcript": outcome.transcript.to_dict(), "metrics_ms": outcome.metrics_ms,
             "skipped": outcome.skipped_steps}

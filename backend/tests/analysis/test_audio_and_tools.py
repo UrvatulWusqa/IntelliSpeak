@@ -60,7 +60,7 @@ def test_to_wav_converts_to_16k_mono_and_can_trim(tmp_path):
 
 def test_settings_defaults_and_checks():
     s = AnalysisSettings.from_env({"SUPABASE_URL": "https://x.supabase.co/"})
-    assert (s.crisper_model, s.crisper_backend, s.device) == ("medium", "ct2", "cuda")
+    assert (s.crisper_model, s.crisper_backend, s.device) == ("turbo", "ct2", "cuda")
     assert s.supabase_url == "https://x.supabase.co"
     assert AnalysisSettings.from_env({"R2_ACCOUNT_ID": "abc"}).r2_endpoint == "https://abc.r2.cloudflarestorage.com"
     for env in ({"CRISPER_MODEL": "huge"}, {"CRISPER_BACKEND": "onnx"}, {"ANALYSIS_DEVICE": "tpu"}):

@@ -26,7 +26,7 @@ class TranscriptionError(RuntimeError):
 
 @dataclass
 class Transcriber:
-    size: str = "medium"  # small, medium, turbo or large
+    size: str = "turbo"  # small, medium, turbo or large
     backend: str = "ct2"
     device: str = "cuda"
     load_ms: int | None = None

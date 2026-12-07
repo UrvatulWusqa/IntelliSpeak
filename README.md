@@ -94,10 +94,22 @@ read this one file. Never commit `.env`; it is git-ignored.
 
 ### 2. Database
 
-Apply every file in `supabase/migrations/` **in filename order**:
+Apply every file in `supabase/migrations/` **in filename order**, preferably with the Supabase CLI:
 
-- **Dashboard:** open **SQL Editor**, paste each file's contents and run it.
-- **Supabase CLI:** `supabase link --project-ref <your-ref>` then `supabase db push`.
+```bash
+supabase link --project-ref <your-ref>   # once
+supabase db push --dry-run               # lists the migrations that will run
+supabase db push
+```
+
+`db push` records each migration in the project's migration history, so it only ever runs new ones.
+If you apply a migration in the Dashboard's **SQL Editor** instead, record it afterwards, or the next
+`db push` will try to run it again:
+
+```bash
+supabase migration repair --status applied <version>   # e.g. 20261212000000
+supabase db push --dry-run                             # should report "Remote database is up to date"
+```
 
 This creates the tables, turns on RLS, adds the lockout functions (callable only by the service role),
 creates the notifications table and enables Realtime for notifications and sessions.
@@ -138,6 +150,12 @@ The tenth migration (`20261211000000_module2_coaching.sql`) adds coaching: the s
 functions `save_focus_areas` (stores the ranked focus areas and assigns 3 exercises to each new
 one) and `assign_more_exercises` ("Get 3 more"). Until it is applied, the Exercises page shows
 "IntelliSpeak can't reach its database right now".
+
+The eleventh migration (`20261212000000_module4_speech.sql`) adds Module 4's recordings and analysis
+jobs: media, consent and retention columns on `sessions`, the `analysis_module_runs` and
+`transcripts` tables, `analysis_results.scoring_version`, and the service-role job functions
+(`claim_run`, `claim_next_run`, `heartbeat_run`, `set_run_progress`, `end_run`,
+`finish_session_if_complete`). It also stops the browser from creating sessions directly.
 
 > Email sign-in returns "temporarily unavailable" until the second migration is applied. This is
 > deliberate: the backend fails closed instead of skipping the lockout.

@@ -2,7 +2,7 @@
 # (modal_app/analysis_app.py) and usable as a plain Docker image elsewhere.
 # Build context: the backend folder.
 #
-#   docker build -f analysis/Dockerfile --build-arg CRISPER_MODELS="medium" -t intellispeak-analysis .
+#   docker build -f analysis/Dockerfile --build-arg CRISPER_MODELS="turbo" -t intellispeak-analysis .
 #
 # Layers run from least to most often changed: system packages, Python
 # packages, model weights, then the code, so a code change never re-downloads
@@ -29,7 +29,7 @@ COPY analysis/requirements.txt analysis/requirements.txt
 RUN pip install -r analysis/requirements.txt
 
 # Model sizes to bake in: the run image takes CRISPER_MODEL, the benchmark all three.
-ARG CRISPER_MODELS=medium
+ARG CRISPER_MODELS=turbo
 ARG CRISPER_BACKEND=ct2
 COPY analysis/dev/fetch_models.py analysis/dev/fetch_models.py
 RUN python analysis/dev/fetch_models.py --backend ${CRISPER_BACKEND} ${CRISPER_MODELS}

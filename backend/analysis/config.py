@@ -20,7 +20,7 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class AnalysisSettings:
-    crisper_model: str = "medium"
+    crisper_model: str = "turbo"
     crisper_backend: str = "ct2"
     device: str = "cuda"
     supabase_url: str = ""
@@ -38,7 +38,7 @@ class AnalysisSettings:
             return (env.get(name) or default).strip()
 
         settings = cls(
-            crisper_model=get("CRISPER_MODEL", "medium").lower(),
+            crisper_model=get("CRISPER_MODEL", "turbo").lower(),
             crisper_backend=get("CRISPER_BACKEND", "ct2").lower(),
             device=get("ANALYSIS_DEVICE", "cuda").lower(),
             supabase_url=get("SUPABASE_URL").rstrip("/"),
