@@ -13,14 +13,28 @@ from analysis.pipeline import STEPS, run_pipeline
 from analysis.runner import run_claimed
 from analysis.transcribe import TranscriptionError
 from analysis.transcript import Transcript
+from analysis.vad import SpeechMap
 
 RUN = {"id": "run-1", "session_id": "ses-1", "user_id": "usr-1", "attempts": 1, "status": "running"}
 
 
-def wav(seconds=1.0):
+def wav(seconds=8.0, level=0.1):
+    t = np.arange(int(seconds * 16_000)) / 16_000
     buf = io.BytesIO()
-    sf.write(buf, np.zeros(int(seconds * 16_000), dtype=np.float32), 16_000, format="WAV", subtype="PCM_16")
+    sf.write(buf, (level * np.sin(2 * np.pi * 200 * t)).astype(np.float32), 16_000, format="WAV", subtype="PCM_16")
     return buf.getvalue()
+
+
+class FakeVad:
+    """Speech everywhere (or nowhere), so runner tests don't depend on the model."""
+
+    def __init__(self, speech=True):
+        self.speech_everywhere = speech
+
+    def speech(self, samples):
+        frames = int(np.ceil(len(samples) / 512))
+        mask = np.full(frames, self.speech_everywhere)
+        return SpeechMap(probs=mask.astype(np.float32), mask=mask)
 
 
 def transcript(words=("Hello", "world.")):
@@ -49,6 +63,7 @@ class FakeJobs:
     def __init__(self, claim=RUN, progress_ok=True, end_error=None):
         self.claim, self.progress_ok, self.end_error = claim, progress_ok, end_error
         self.calls = []
+        self.results = []
 
     def claim_run(self, run_id, runner):
         self.calls.append(("claim", run_id, runner))
@@ -69,6 +84,7 @@ class FakeJobs:
 
     def save_result(self, row):
         self.calls.append(("result", row["module"]))
+        self.results.append(row)
 
     def end_run(self, run_id, status, *, error=None, metrics=None, retryable=True):
         self.calls.append(("end", status, error, retryable, sorted(metrics or {})))
@@ -92,9 +108,9 @@ class FakeStore:
         return self.data
 
 
-def run(jobs, store=None, transcriber=None):
+def run(jobs, store=None, transcriber=None, vad=None):
     return run_claimed("run-1", "modal", jobs=jobs, store=store or FakeStore(),
-                       transcriber=transcriber or FakeTranscriber(), heartbeat_s=60)
+                       transcriber=transcriber or FakeTranscriber(), vad=vad or FakeVad(), heartbeat_s=60)
 
 
 # -- runner -------------------------------------------------------------------------
@@ -108,8 +124,8 @@ def test_a_run_reports_progress_saves_the_transcript_then_ends_done():
     assert ("transcript", "ses-1", 2) in jobs.calls
     end = jobs.calls[-1]
     assert end[:4] == ("end", "done", None, True)
-    assert {"download", "prepare", "transcribe", "model_load", "save", "total", "run_total"} <= set(end[4])
-    assert "result" not in jobs.kinds()  # no speech result until Phase 4
+    assert {"download", "prepare", "quality", "transcribe", "model_load", "save", "total", "run_total"} <= set(end[4])
+    assert "result" not in jobs.kinds()  # no speech result until Phase 6
 
 
 def test_a_run_that_is_no_longer_queued_is_left_alone():
@@ -123,6 +139,56 @@ def test_no_words_is_no_speech_and_is_not_retried():
     assert run(jobs, transcriber=FakeTranscriber(result=transcript(words=()))) == "failed"
     assert jobs.calls[-1][:4] == ("end", "failed", "no_speech", False)
     assert "transcript" not in jobs.kinds()
+    assert jobs.results[-1]["metrics"]["unavailable_reason"] == "no_speech"
+
+
+def test_the_quality_check_stops_a_silent_recording_before_transcription():
+    jobs, model = FakeJobs(), FakeTranscriber()
+    assert run(jobs, transcriber=model, vad=FakeVad(speech=False)) == "failed"
+    assert model.calls == 0  # no GPU time spent
+    assert jobs.calls[-1][:4] == ("end", "failed", "no_speech", False)
+    row = jobs.results[-1]
+    assert row["status"] == "failed" and row["score"] is None and row["error_message"] == "no_speech"
+    assert row["metrics"]["schema"] == "speech-result-1"
+    assert row["metrics"]["status"] == "unavailable"
+    assert row["metrics"]["quality"]["speech_ratio"] == 0.0
+    assert [c[1] for c in jobs.calls if c[0] == "progress"] == [10, 15]
+    assert {"download", "prepare", "quality", "run_total"} <= set(jobs.calls[-1][4])  # timings of the steps that ran
+
+
+def test_a_quiet_recording_is_audio_too_quiet_and_not_retried():
+    jobs = FakeJobs()
+    assert run(jobs, store=FakeStore(data=wav(level=0.004))) == "failed"
+    assert jobs.calls[-1][:4] == ("end", "failed", "audio_too_quiet", False)
+    assert jobs.results[-1]["metrics"]["quality"]["loudness_dbfs"] < -45
+
+
+class SlowTranscriber(FakeTranscriber):
+    def transcribe(self, samples):
+        import time
+
+        time.sleep(0.35)
+        return super().transcribe(samples)
+
+
+def test_progress_moves_while_transcribing():
+    seen = []
+    run_pipeline(wav(seconds=6), SlowTranscriber(), lambda p, label: seen.append(p), vad=FakeVad(),
+                 ticker_interval_s=0.05)
+    during = [p for p in seen if 20 < p < 60]
+    assert during and during == sorted(during) and max(during) <= 58
+
+
+def test_a_run_taken_back_during_transcription_stops():
+    class Jobs(FakeJobs):
+        def set_progress(self, run_id, progress, label):
+            super().set_progress(run_id, progress, label)
+            return progress <= 20  # taken back once transcription is under way
+
+    jobs = Jobs()
+    assert run_claimed("run-1", "modal", jobs=jobs, store=FakeStore(), transcriber=SlowTranscriber(), vad=FakeVad(),
+                       heartbeat_s=60) == "cancelled"
+    assert "end" not in jobs.kinds() and "transcript" not in jobs.kinds()
 
 
 @pytest.mark.parametrize("code", ["transcription_failed", "model_unavailable"])
@@ -155,9 +221,10 @@ def test_the_runner_never_raises_when_ending_fails():
 def test_the_pipeline_lists_every_spec_step_in_order():
     assert [s.progress for s in STEPS] == [10, 15, 20, 65, 75, 85]
     seen = []
-    outcome = run_pipeline(wav(), FakeTranscriber(), lambda p, label: seen.append(p))
+    outcome = run_pipeline(wav(), FakeTranscriber(), lambda p, label: seen.append(p), vad=FakeVad())
     assert seen == [10, 15, 20, 60, 65, 75, 85]
-    assert outcome.skipped_steps == ["quality", "measure", "voice", "score"]
+    assert outcome.skipped_steps == ["measure", "voice", "score"]
+    assert outcome.quality.speech_s == pytest.approx(8.0, abs=0.05)
 
 
 # -- job client -----------------------------------------------------------------------

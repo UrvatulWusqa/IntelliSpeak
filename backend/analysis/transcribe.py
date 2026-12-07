@@ -29,6 +29,7 @@ class Transcriber:
     size: str = "turbo"  # small, medium, turbo or large
     backend: str = "ct2"
     device: str = "cuda"
+    pad_s: float = 0.0  # silence added before the audio, taken off every time afterwards
     load_ms: int | None = None
     library_version: str | None = None
     _model: object | None = field(default=None, repr=False)
@@ -57,12 +58,16 @@ class Transcriber:
 
     def transcribe(self, samples: np.ndarray) -> Transcript:
         self.load()
+        audio = samples
+        if self.pad_s > 0:
+            audio = np.concatenate([np.zeros(round(self.pad_s * SAMPLE_RATE), dtype=np.float32), samples])
         try:
             result = self._model.transcribe(
-                samples, sr=SAMPLE_RATE, language="en", mode="verbatim",
+                audio, sr=SAMPLE_RATE, language="en", mode="verbatim",
                 word_timestamps=True, word_confidence=True)
         except Exception as exc:  # noqa: BLE001
             raise TranscriptionError("transcription_failed", f"{type(exc).__name__} during transcription") from exc
         return Transcript.from_words(
             result.words or [], text=result.text, model=self.model_name,
-            model_version=self.library_version, duration_s=duration_s(samples), language="en")
+            model_version=self.library_version, duration_s=duration_s(samples), language="en",
+            offset_s=round(self.pad_s * SAMPLE_RATE) / SAMPLE_RATE if self.pad_s > 0 else 0.0)

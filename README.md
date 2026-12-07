@@ -276,20 +276,34 @@ laptop. Everything below runs from `backend/` with the dev requirements installe
    token afterwards.
 3. **Test clips:** put recordings in `backend/samples/` (git-ignored) and convert them to the WAV
    the browser will upload: `python -m analysis.dev.to_wav samples/talk.mp4`.
-4. **Commands** (each takes `--env dev`):
+4. **VAD model on the laptop (once):** the quality check (spec 6.3) uses Silero VAD through
+   onnxruntime. The image fetches it at build time; for tests and `replay` on the laptop run
+   `python analysis/dev/fetch_models.py --vad analysis/dev/models/silero_vad.onnx` (git-ignored,
+   checked by hash). Tests that need it are skipped without it.
+5. **Commands** (each takes `--env dev`):
 
 ```bash
 python -m modal deploy --env dev modal_app/analysis_app.py     # the job function the backend spawns
 python -m modal serve  --env dev modal_app/analysis_app.py     # reloads on code changes
 python -m modal run    --env dev modal_app/analysis_app.py::analyze_file --path samples/talk.wav --save-transcript
 python -m modal run    --env dev modal_app/analysis_app.py::benchmark   # spec 10.3, writes docs/module-4/benchmark-results.md
-python -m analysis.dev.replay talk                             # CPU only, from the saved transcript
+python -m modal run    --env dev modal_app/analysis_app.py::pad_check   # leading-silence test, docs/module-4/padding-test.md
+python -m analysis.dev.replay talk                             # CPU only: quality check and transcript summary
 ```
 
 Modal's free credit is small, so use 1- to 2-minute clips, save transcripts once and work on the
 metrics with `replay`, which costs nothing. Saved transcripts (`analysis/dev/transcripts/*.json`)
 contain real speech and are git-ignored. The first `modal run` builds the image from
-`analysis/Dockerfile` (models are downloaded and converted then); later code changes don't rebuild it.
+`analysis/Dockerfile` (models are downloaded and converted then); later code changes don't rebuild it,
+but any change to the Dockerfile or its two requirements files rebuilds the whole image (a few minutes
+of build time), so batch those changes.
+
+What a run does (spec 6.1): download the WAV, the quality check (speech share and length, loudness,
+clipping, noise), then transcription. A recording with no speech (`no_speech`) or too quiet to use
+(`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
+the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
+kept for the report (from Phase 6). Transcription progress moves from 20% to 58% on an estimate,
+because the model has no progress callback.
 
 #### Module 4 uploads (backend)
 
@@ -330,7 +344,7 @@ installed Microsoft Edge:
 | `npm run check:import` | The import page and imported decks | Mocked |
 | `npm run check:upload` | The Upload page: refused files, MP4/MOV/WebM converted in Edge (WAV and 720p copy), leaving mid-upload, Cancel, at 1366 and 390 px | Mocked |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
-| `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip) | Live |
+| `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
 
 For the mocked checks, start the app pointed at fake hosts first (nothing reaches a real project):
 

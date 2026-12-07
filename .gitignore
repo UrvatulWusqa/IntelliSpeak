@@ -21,6 +21,7 @@ venv/
 # Module 4 dev media: recordings of real people and their transcripts stay local
 backend/samples/
 backend/analysis/dev/transcripts/*.json
+backend/analysis/dev/models/
 
 # Supabase local
 supabase/.branches/

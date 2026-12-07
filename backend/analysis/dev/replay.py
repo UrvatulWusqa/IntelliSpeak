@@ -5,8 +5,9 @@ CPU from a saved transcript, so work on sections 6.5 to 6.12 costs no GPU credit
 
 Transcripts are saved by ``modal run modal_app/analysis_app.py::analyze_file
 --save-transcript`` and by the benchmark into analysis/dev/transcripts/.
-Phase 1 has no post-transcription steps yet, so it prints the transcript summary
-and lists the steps still to build.
+With the WAV and the VAD model on the laptop (``python analysis/dev/fetch_models.py
+--vad analysis/dev/models/silero_vad.onnx``) it also runs the quality check
+(6.3); then the transcript summary and the steps still to build.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ from pathlib import Path
 
 from analysis.audio import duration_s, load_wav
 from analysis.pipeline import STEPS
+from analysis.quality import check_quality
 from analysis.transcript import Transcript
+from analysis.vad import SileroVad, model_path
 
 DEV = Path(__file__).resolve().parent
 TRANSCRIPTS = DEV / "transcripts"
@@ -43,6 +46,11 @@ def replay(name: str, wav: Path | None = None) -> dict:
         samples = load_wav(wav)
         report["wav_s"] = duration_s(samples)
         report["wav_matches"] = abs(report["wav_s"] - transcript.duration_s) < 0.5
+        if model_path().exists():
+            q = check_quality(samples, SileroVad().speech(samples))
+            report["quality"] = {"error": q.error, **q.to_dict()}
+        else:
+            report["quality"] = "VAD model missing (see the module docstring)"
     else:
         report["wav_s"] = None
     after = [s for s in STEPS if s.progress > 20]

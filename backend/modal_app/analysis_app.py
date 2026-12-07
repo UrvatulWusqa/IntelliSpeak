@@ -17,6 +17,7 @@ package when Modal imports it.
   ``intellispeak-r2`` (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
   R2_BUCKET: the object-only key) in each environment.
 * ``analyze_file``: one local WAV through the pipeline, without the database.
+* ``pad_check``: the leading-silence test (Phase 3), plain and padded side by side.
 * ``benchmark``: spec 10.3, CrisperWhisper sizes side by side on a T4.
 
 The image is built from analysis/Dockerfile. Only the two files its build
@@ -45,7 +46,8 @@ BENCH_MODELS = ("medium", "turbo", "large")
 T4_USD_PER_S = 0.000164  # Modal's T4 price, for the benchmark's cost estimate
 BOOTED = time.time()
 
-_BUILD_FILES = modal.FilePatternMatcher("analysis/requirements.txt", "analysis/dev/fetch_models.py")
+_BUILD_FILES = modal.FilePatternMatcher(
+    "analysis/requirements.txt", "analysis/requirements-late.txt", "analysis/dev/fetch_models.py")
 
 
 def pipeline_image(models: str) -> modal.Image:
@@ -73,12 +75,14 @@ def _job_parts():
         from analysis.config import AnalysisSettings
         from analysis.jobs import AudioStore, JobClient
         from analysis.transcribe import Transcriber
+        from analysis.vad import SileroVad
 
         settings = AnalysisSettings.from_env()
         _warm["jobs"] = JobClient.from_settings(settings)
         _warm["store"] = AudioStore(settings)
         _warm["transcriber"] = Transcriber(settings.crisper_model, settings.crisper_backend, settings.device)
-    return _warm["jobs"], _warm["store"], _warm["transcriber"]
+        _warm["vad"] = SileroVad()
+    return _warm["jobs"], _warm["store"], _warm["transcriber"], _warm["vad"]
 
 
 @app.function(
@@ -91,8 +95,8 @@ def analyze_session(run_id: str) -> str:
     from analysis.runner import run_claimed
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
-    jobs, store, transcriber = _job_parts()
-    return run_claimed(run_id, "modal", jobs=jobs, store=store, transcriber=transcriber)
+    jobs, store, transcriber, vad = _job_parts()
+    return run_claimed(run_id, "modal", jobs=jobs, store=store, transcriber=transcriber, vad=vad)
 
 
 # -- one local file, no database ---------------------------------------------------
@@ -105,7 +109,7 @@ def transcribe_file(wav: bytes) -> dict:
     transcriber = Transcriber(os.environ.get("CRISPER_MODEL", "turbo"), "ct2", "cuda")
     outcome = run_pipeline(wav, transcriber, lambda progress, label: None)
     return {"transcript": outcome.transcript.to_dict(), "metrics_ms": outcome.metrics_ms,
-            "skipped": outcome.skipped_steps}
+            "quality": outcome.quality.to_dict(), "skipped": outcome.skipped_steps}
 
 
 @app.local_entrypoint()
@@ -118,10 +122,61 @@ def analyze_file(path: str, save_transcript: bool = False):
     out = transcribe_file.remote(wav.read_bytes())
     transcript = Transcript.from_dict(out["transcript"])
     print(json.dumps({"file": wav.name, "model": transcript.model, "wall_s": round(time.perf_counter() - started, 1),
-                      "metrics_ms": out["metrics_ms"], "steps_not_built": out["skipped"],
+                      "metrics_ms": out["metrics_ms"], "quality": out["quality"], "steps_not_built": out["skipped"],
                       "summary": transcript.summary()}, indent=2))
     if save_transcript:
         print("saved", transcript.save(TRANSCRIPTS / f"{wav.stem}.json"))
+
+
+# -- leading-silence test (Phase 3) ------------------------------------------------------
+
+@app.function(image=run_image, gpu="T4", timeout=900, scaledown_window=2)
+def pad_compare(clips: list[tuple[str, bytes]], pad_s: float) -> list[dict]:
+    from analysis.audio import load_wav
+    from analysis.transcribe import Transcriber
+
+    transcriber = Transcriber(os.environ.get("CRISPER_MODEL", "turbo"), "ct2", "cuda")
+    transcriber.load()
+    out = []
+    for name, wav in clips:
+        samples = load_wav(wav)
+        runs = {}
+        for pad in (0.0, pad_s):
+            transcriber.pad_s = pad
+            started = time.perf_counter()
+            runs[str(pad)] = {"transcript": transcriber.transcribe(samples).to_dict(),
+                              "transcribe_s": round(time.perf_counter() - started, 2)}
+        out.append({"clip": name, "runs": runs})
+    return out
+
+
+@app.local_entrypoint()
+def pad_check(clips: str = "samples/fillers.wav,samples/2minVideo.wav,samples/6minVideo.wav", pad: float = 0.5,
+              fillers: str = "samples/fillers.txt"):
+    from analysis.dev.filler_check import compare as filler_compare
+    from analysis.dev.filler_check import parse_list
+    from analysis.dev.pad_check import compare
+    from analysis.dev.replay import TRANSCRIPTS
+    from analysis.transcript import Transcript
+
+    payload = [(Path(c).stem, Path(c).read_bytes()) for c in clips.split(",")]
+    expected = parse_list(Path(fillers).read_text(encoding="utf-8")) if Path(fillers).exists() else None
+    report = []
+    for item in pad_compare.remote(payload, pad):
+        base = Transcript.from_dict(item["runs"]["0.0"]["transcript"])
+        padded = Transcript.from_dict(item["runs"][str(pad)]["transcript"])
+        base.save(TRANSCRIPTS / f"{item['clip']}.turbo.pad0.json")
+        padded.save(TRANSCRIPTS / f"{item['clip']}.turbo.pad{str(pad).replace('.', '')}.json")
+        row = {"clip": item["clip"], "transcribe_s": [item["runs"][k]["transcribe_s"] for k in item["runs"]],
+               "padded_vs_plain": compare(base, padded)}
+        saved = TRANSCRIPTS / f"{item['clip']}.turbo.json"
+        if saved.exists():  # run-to-run variation, as a yardstick for the padding's effect
+            row["plain_vs_benchmark_run"] = compare(Transcript.load(saved), base)
+        if expected and item["clip"] == "fillers":
+            row["filler_list"] = {k: {key: filler_compare(t, *expected)[key] for key in ("totals", "definite")}
+                                  for k, t in (("plain", base), ("padded", padded))}
+        report.append(row)
+    print(json.dumps(report, indent=1))
 
 
 # -- benchmark (spec 10.3) ------------------------------------------------------------

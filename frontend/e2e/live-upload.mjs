@@ -2,6 +2,12 @@
 // project, R2 bucket and the deployed Modal app (dev environment).
 //
 //   cd frontend && node e2e/live-upload.mjs ../backend/samples/real-test.mp4
+//   cd frontend && node e2e/live-upload.mjs e2e/fixtures/talk.webm --expect no_speech
+//
+// The second form checks the "speech unavailable" path with a clip that has
+// sound but no speech (the synthetic tone): the quality check stops the run
+// before transcription, the session fails with a notification, and the result
+// row says why.
 //
 // Use a 30- to 60-second clip: one speech run on Modal's T4 costs a few cents
 // of the monthly credit. What it does:
@@ -33,7 +39,10 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const OUT = fileURLToPath(new URL('./screenshots/live/', import.meta.url));
 const APP = 'http://localhost:5173';
 const API = 'http://localhost:8000';
-const CLIP = resolve(process.argv[2] || join(ROOT, 'backend', 'samples', 'real-test.mp4'));
+const args = process.argv.slice(2);
+const expectAt = args.indexOf('--expect');
+const EXPECT = expectAt >= 0 ? args.splice(expectAt, 2)[1] : null; // null (a full report) or no_speech
+const CLIP = resolve(args[0] || join(ROOT, 'backend', 'samples', 'real-test.mp4'));
 const PYTHON = join(ROOT, 'backend', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 mkdirSync(OUT, { recursive: true });
 
@@ -161,6 +170,8 @@ function cleanUp() {
       try {
         if (!sessionId) sessionId = (await rest(`sessions?user_id=eq.${testUser.id}&select=id`))[0]?.id ?? null;
         if (sessionId) {
+          const resRows = await rest(`analysis_results?session_id=eq.${sessionId}&select=id`);
+          if (resRows.length) log(`   ${resRows.length} result row(s) to go with the session`);
           const del = await fetchT(`${API}/api/recordings/${sessionId}`, {
             method: 'DELETE', headers: { Authorization: `Bearer ${testUser.session.access_token}` },
           });
@@ -168,7 +179,8 @@ function cleanUp() {
           const rows = await rest(`sessions?id=eq.${sessionId}&select=id`);
           const runs = await rest(`analysis_module_runs?session_id=eq.${sessionId}&select=id`);
           const tr = await rest(`transcripts?session_id=eq.${sessionId}&select=session_id`);
-          check(!rows.length && !runs.length && !tr.length, 'cleanup: session, runs and transcript are gone');
+          const results = await rest(`analysis_results?session_id=eq.${sessionId}&select=id`);
+          check(!rows.length && !runs.length && !tr.length && !results.length, 'cleanup: session, runs, transcript and results are gone');
         }
         const left = r2List(`${testUser.id}/`);
         check(left.length === 0, `cleanup: nothing left in R2 under the user (${left.length})`);
@@ -264,16 +276,31 @@ try {
     await sleep(3000);
   }
   const [run] = await rest(`analysis_module_runs?session_id=eq.${sessionId}&select=module,status,runner,attempts,error_code,metrics_ms,claimed_at,finished_at`);
-  check(run?.module === 'speech' && run.status === 'done' && run.runner === 'modal',
-    `the speech run finished on Modal (${run?.status}, ${run?.runner}, attempts ${run?.attempts}${run?.error_code ? `, ${run.error_code}` : ''})`);
   if (run) log(`run timings (ms): ${JSON.stringify(run.metrics_ms)}`);
   const [tr] = await rest(`transcripts?session_id=eq.${sessionId}&select=model,model_version,duration_s,words,segments,events`);
-  const fillers = (tr?.words || []).filter((w) => w.kind === 'filler').length;
-  check(tr && tr.words.length > 0, `the transcript is saved (${tr?.model} ${tr?.model_version}: ${tr?.words.length} words, ${fillers} fillers, ${tr?.segments.length} segments, ${tr?.duration_s} s)`);
-  check(s.status === 'report_ready' && s.progress === 100 && Boolean(s.report_completed_at),
-    `the session finished (${s.status}, ${s.progress}%) ${((Date.now() - runStarted) / 1000).toFixed(0)} s after the video was in`);
+  const [res] = await rest(`analysis_results?session_id=eq.${sessionId}&select=module,status,score,error_message,metrics`);
   const notes = await rest(`notifications?user_id=eq.${testUser.id}&select=kind,link`);
-  check(notes.some((n) => n.kind === 'report_ready' && n.link?.includes(sessionId)), `a report_ready notification was sent (${notes.map((n) => n.kind).join(', ')})`);
+  const after = `${((Date.now() - runStarted) / 1000).toFixed(0)} s after the video was in`;
+  if (EXPECT) {
+    check(run?.status === 'failed' && run.error_code === EXPECT && run.runner === 'modal' && run.attempts === 1,
+      `the speech run failed once with ${EXPECT}, not retried (${run?.status}, ${run?.error_code}, attempts ${run?.attempts})`);
+    check(!('transcribe' in (run?.metrics_ms || {})), 'no transcription was attempted (no GPU time spent on it)');
+    check(!tr, 'no transcript was saved');
+    const m = res?.metrics || {};
+    check(res?.status === 'failed' && res.score === null && m.status === 'unavailable' && m.unavailable_reason === EXPECT
+      && m.quality && typeof m.quality.speech_ratio === 'number',
+    `the result says why (${m.status}, ${m.unavailable_reason}, speech ratio ${m.quality?.speech_ratio})`);
+    check(s.status === 'failed' && s.progress === 100, `the session failed (${s.status}, ${s.progress}%) ${after}`);
+    check(notes.some((n) => n.kind === 'analysis_failed'), `an analysis_failed notification was sent (${notes.map((n) => n.kind).join(', ')})`);
+  } else {
+    check(run?.module === 'speech' && run.status === 'done' && run.runner === 'modal',
+      `the speech run finished on Modal (${run?.status}, ${run?.runner}, attempts ${run?.attempts}${run?.error_code ? `, ${run.error_code}` : ''})`);
+    check('quality' in (run?.metrics_ms || {}), 'the quality check ran');
+    const fillers = (tr?.words || []).filter((w) => w.kind === 'filler').length;
+    check(tr && tr.words.length > 0, `the transcript is saved (${tr?.model} ${tr?.model_version}: ${tr?.words.length} words, ${fillers} fillers, ${tr?.segments.length} segments, ${tr?.duration_s} s)`);
+    check(s.status === 'report_ready' && s.progress === 100 && Boolean(s.report_completed_at), `the session finished (${s.status}, ${s.progress}%) ${after}`);
+    check(notes.some((n) => n.kind === 'report_ready' && n.link?.includes(sessionId)), `a report_ready notification was sent (${notes.map((n) => n.kind).join(', ')})`);
+  }
   await context.close();
 } catch (e) {
   check(false, e.message);

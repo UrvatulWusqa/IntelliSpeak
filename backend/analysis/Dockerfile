@@ -34,8 +34,16 @@ ARG CRISPER_BACKEND=ct2
 COPY analysis/dev/fetch_models.py analysis/dev/fetch_models.py
 RUN python analysis/dev/fetch_models.py --backend ${CRISPER_BACKEND} ${CRISPER_MODELS}
 
+# Packages added after the model layers (VAD now, pitch later), so with plain
+# Docker adding one doesn't re-convert the models; then the Silero VAD model.
+# (Modal rebuilds the whole file when it changes: a few minutes of build CPU.)
+COPY analysis/requirements-late.txt analysis/requirements-late.txt
+RUN pip install -r analysis/requirements-late.txt \
+    && python analysis/dev/fetch_models.py --vad /models/vad/silero_vad.onnx
+
 # Everything is in the image now; never reach the Hugging Face Hub at run time.
 ENV HF_HUB_OFFLINE=1 \
-    CRISPER_BACKEND=${CRISPER_BACKEND}
+    CRISPER_BACKEND=${CRISPER_BACKEND} \
+    SILERO_VAD_PATH=/models/vad/silero_vad.onnx
 
 COPY analysis analysis
