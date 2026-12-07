@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth_routes, content_routes
+from app.api import auth_routes, content_routes, recording_routes
 from app.api.errors import register_error_handlers
 from app.api.routes import router
 from app.core.auth import SupabaseAuthMiddleware
@@ -62,6 +62,7 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(auth_routes.router)
     app.include_router(content_routes.router)
+    app.include_router(recording_routes.router)
     return app
 
 

@@ -291,6 +291,24 @@ metrics with `replay`, which costs nothing. Saved transcripts (`analysis/dev/tra
 contain real speech and are git-ignored. The first `modal run` builds the image from
 `analysis/Dockerfile` (models are downloaded and converted then); later code changes don't rebuild it.
 
+#### Module 4 uploads (backend)
+
+The Upload page sends the recording straight to R2 with presigned links; the backend only signs
+them and checks what arrived (`app/api/recording_routes.py`, `app/services/recordings.py`):
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /api/recordings` | Needs consent; creates the session and returns 15-minute upload links for `audio.wav` and the video |
+| `POST /api/recordings/{id}/audio-complete` | Checks the WAV (size, type, 16 kHz mono 16-bit header, length), queues the speech run and starts it |
+| `POST /api/recordings/{id}/video-link` | A fresh video link, for compression that outlasts the first one |
+| `POST /api/recordings/{id}/video-complete` | Checks the video (size, type) and marks the media ready |
+| `DELETE /api/recordings/{id}` | Deletes the R2 files, then the session (Cancel) |
+
+`audio-complete` starts the analysis with `ANALYSIS_RUNNER`: `modal` spawns the deployed
+`analyze_session` function in `MODAL_ENVIRONMENT` (deploy it first, see above), using the
+`python -m modal setup` profile or `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET`; `local` only queues the
+run for the local worker. The backend needs the object-only `R2_*` key in `.env`.
+
 ### 5. Frontend
 
 ```bash
@@ -310,7 +328,9 @@ installed Microsoft Edge:
 | `npm run check:layout` | Every Module 2 page at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, cut-off controls, targets under 24 px | Mocked |
 | `npm run check:editor-layout` | The editor and its AI chat drawer at six sizes | Mocked |
 | `npm run check:import` | The import page and imported decks | Mocked |
+| `npm run check:upload` | The Upload page: refused files, MP4/MOV/WebM converted in Edge (WAV and 720p copy), leaving mid-upload, Cancel, at 1366 and 390 px | Mocked |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
+| `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip) | Live |
 
 For the mocked checks, start the app pointed at fake hosts first (nothing reaches a real project):
 
@@ -320,6 +340,9 @@ VITE_SUPABASE_URL=https://mock.supabase.test VITE_SUPABASE_ANON_KEY=mock \
 ```
 
 Screenshots go to `frontend/e2e/screenshots/` (not committed).
+
+`check:upload` needs its test videos first (a synthetic colour pattern and tone, git-ignored):
+`backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py`.
 
 `npm run check:live` needs every migration applied. It starts its own backend on port 8010 with
 `GEMINI_FAKE=1` and no Gemini key (recorded AI replies, no quota spent) and its own app on port

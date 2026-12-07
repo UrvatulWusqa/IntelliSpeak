@@ -10,3 +10,4 @@ python-multipart==0.0.20
 google-genai==3.7.0
 tzdata==2026.6
 boto3==1.44.19
+modal==1.7.0

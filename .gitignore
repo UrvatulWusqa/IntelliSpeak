@@ -5,6 +5,7 @@
 
 # Node
 frontend/e2e/screenshots/
+frontend/e2e/fixtures/
 node_modules/
 dist/
 *.log

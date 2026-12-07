@@ -68,6 +68,22 @@ class Settings(BaseSettings):
     import_token_budget: int = 60000
     tokens_per_image: int = 280
 
+    # Module 4: recordings in Cloudflare R2 (spec 5, 9). The object-only key;
+    # the admin key is only for scripts/r2_setup.py.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = "intellispeak-recordings"
+    recording_retention_days: int = 14
+    # Module 4: where analysis runs (spec 7). modal spawns the deployed function in
+    # MODAL_ENVIRONMENT; local leaves runs queued for the local worker.
+    analysis_runner: str = "modal"
+    modal_environment: str = "dev"
+    modal_app_name: str = "intellispeak-analysis"
+    # Optional: without them the Modal client uses the machine's `modal setup` profile.
+    modal_token_id: str = ""
+    modal_token_secret: str = ""
+
     cloudinary_cloud_name: str = ""
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
@@ -77,6 +93,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def r2_endpoint(self) -> str:
+        return f"https://{self.r2_account_id}.r2.cloudflarestorage.com"
+
+    @property
+    def r2_configured(self) -> bool:
+        return bool(self.r2_account_id and self.r2_access_key_id and self.r2_secret_access_key and self.r2_bucket)
 
     @property
     def supabase_base_url(self) -> str:

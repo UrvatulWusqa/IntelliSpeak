@@ -14,6 +14,7 @@ import ImportPage from './pages/ImportPage';
 import OutlinePage from './pages/OutlinePage';
 import EditorPage from './pages/EditorPage';
 import ExercisesPage from './pages/ExercisesPage';
+import UploadPage from './pages/UploadPage';
 import SetupNotice from './pages/SetupNotice';
 
 const MODULE_3 = 'Module 3 (Live Practice and Real-Time Assistance)';
@@ -50,7 +51,7 @@ export default function App() {
           <Route path="/presentations/:id" element={<EditorPage />} />
           <Route path="/presentations/*" element={<Navigate to="/presentations" replace />} />
           <Route path="/exercises" element={<ExercisesPage />} />
-          <Route path="/upload" element={<ComingSoonPage title="Upload video" module={MODULE_10} />} />
+          <Route path="/upload" element={<UploadPage />} />
           <Route path="/reports" element={<ComingSoonPage title="Reports" module={MODULE_10} />} />
           <Route
             path="/reports/:sessionId"

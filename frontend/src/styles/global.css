@@ -722,3 +722,38 @@ input.slide-title-input:not([type='checkbox']) { font-weight: 600; font-size: 1.
   .exercises-overall { width: 100%; }
   .exercise-row { padding: 0.9rem 1rem; }
 }
+/* M4 Upload Recording (M7) */
+.upload-dropzone { padding: 3rem 1.5rem; }
+.upload-dropzone-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); margin-bottom: 0.5rem; }
+.recording-file { display: flex; gap: 1rem; align-items: center; }
+.recording-thumb { width: 112px; aspect-ratio: 16 / 9; flex-shrink: 0; border-radius: var(--radius-sm); background: #1f2333; color: #c7cbe0; display: grid; place-items: center; overflow: hidden; }
+.recording-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recording-file-text { min-width: 0; flex: 1; }
+.recording-file-text p { margin: 0; }
+.recording-file-text .small { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; margin-top: 0.2rem; }
+.recording-file .link-button { min-height: 44px; padding: 0 0.25rem; flex-shrink: 0; }
+.upload-form .field:last-of-type { margin-bottom: 1.25rem; }
+.optional { font-weight: 500; color: var(--muted); font-size: 0.8667rem; margin-left: 0.35rem; }
+.consent-field { display: grid; gap: 0.75rem; background: var(--surface-muted); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1rem 1.1rem; }
+.consent-notice { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; font-weight: 600; }
+.consent-notice svg { flex-shrink: 0; margin-top: 2px; color: var(--muted); }
+.consent-check { min-height: 44px; font-weight: 500; }
+.consent-check input { width: 20px; height: 20px; flex-shrink: 0; }
+.upload-working { display: grid; gap: 0.75rem; }
+.upload-working p { margin: 0; }
+.stage-progress .score-bar { height: 10px; }
+.stage-label { font-weight: 600; }
+.upload-started { display: flex; gap: 0.5rem; align-items: flex-start; }
+.upload-started svg { color: var(--success); flex-shrink: 0; margin-top: 2px; }
+.upload-done { display: flex; gap: 0.9rem; align-items: flex-start; }
+.upload-done h2 { margin: 0 0 0.35rem; }
+.upload-done p { margin: 0 0 0.75rem; }
+.upload-done .alert { margin: 0; }
+.upload-footer { justify-content: flex-end; }
+.upload-pill { min-height: 36px; }
+.upload-pill:hover { border-color: var(--primary-ring); }
+@media (max-width: 560px) {
+  .recording-file { flex-wrap: wrap; }
+  .recording-thumb { width: 96px; }
+  .upload-footer { flex-direction: column-reverse; align-items: stretch; }
+}

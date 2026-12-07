@@ -1,0 +1,383 @@
+"""Module 4 recording API (spec 5.1, 5.2): create, audio-complete, video-complete, delete."""
+
+import asyncio
+import struct
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import recording_routes
+from app.core import config
+from app.core.auth import AuthenticatedUser, get_current_user
+from app.services import analysis_dispatch, r2
+from app.services.r2 import R2Storage, StorageUnavailable
+from app.services.recordings import parse_wav_header, wav_duration_s
+from app.services.supabase_gateway import SupabaseUnavailable
+
+USER = "11111111-1111-4111-8111-111111111111"
+OTHER = "22222222-2222-4222-8222-222222222222"
+DECK = "44444444-4444-4444-8444-444444444444"
+
+
+def wav_header(seconds=60.0, channels=1, rate=16_000, bits=16, list_chunk=False, data_size=None):
+    data = int(seconds * rate * channels * bits // 8)
+    fmt = struct.pack("<4sIHHIIHH", b"fmt ", 16, 1, channels, rate, rate * channels * bits // 8, channels * bits // 8, bits)
+    extra = struct.pack("<4sI", b"LIST", 4) + b"INFO" if list_chunk else b""
+    body = fmt + extra + struct.pack("<4sI", b"data", data if data_size is None else data_size)
+    return b"RIFF" + struct.pack("<I", 4 + len(body) + data) + b"WAVE" + body, data
+
+
+class Store:
+    def __init__(self, down=False):
+        self.sessions, self.runs, self.down = {}, {}, down
+        self.decks = {(DECK, USER)}
+
+    def _check(self):
+        if self.down:
+            raise SupabaseUnavailable("down")
+
+    async def get_presentation(self, presentation_id, user_id):
+        self._check()
+        return {"id": presentation_id} if (presentation_id, user_id) in self.decks else None
+
+    async def insert_session(self, row):
+        self._check()
+        self.sessions[row["id"]] = dict(row)
+
+    async def get_recording(self, session_id, user_id):
+        self._check()
+        row = self.sessions.get(session_id)
+        return dict(row) if row and row["user_id"] == user_id else None
+
+    async def update_recording(self, session_id, user_id, fields, *, media_status):
+        row = self.sessions.get(session_id)
+        if not row or row["user_id"] != user_id or row["media_status"] not in media_status:
+            return False
+        row.update(fields)
+        return True
+
+    async def queue_run(self, session_id, user_id, module):
+        return self.runs.setdefault((session_id, module), f"run-{len(self.runs) + 1}")
+
+    async def delete_recording(self, session_id, user_id):
+        self.sessions.pop(session_id, None)
+
+
+class Storage:
+    def __init__(self, down=False):
+        self.objects, self.deleted, self.signed, self.down = {}, [], [], down
+
+    async def presign_put(self, key, content_type, expires_s):
+        if self.down:
+            raise StorageUnavailable("down")
+        self.signed.append((key, content_type, expires_s))
+        return {"url": f"https://r2.test/{key}?sig=1", "method": "PUT", "headers": {"Content-Type": content_type},
+                "expires_at": datetime(2026, 12, 8, tzinfo=timezone.utc)}
+
+    def put(self, key, content_type, data=b"", size=None):
+        self.objects[key] = {"content_type": content_type, "data": data, "size": len(data) if size is None else size}
+
+    async def head(self, key):
+        if self.down:
+            raise StorageUnavailable("down")
+        obj = self.objects.get(key)
+        return {"size": obj["size"], "content_type": obj["content_type"]} if obj else None
+
+    async def read_range(self, key, start, end):
+        return self.objects[key]["data"][start:end + 1]
+
+    async def delete(self, keys):
+        if self.down:
+            raise StorageUnavailable("down")
+        for key in keys:
+            self.deleted.append(key)
+            self.objects.pop(key, None)
+
+
+class Dispatcher:
+    def __init__(self):
+        self.runs = []
+
+    async def dispatch(self, run_id):
+        self.runs.append(run_id)
+        return True
+
+
+@pytest.fixture
+def api(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    config.get_settings.cache_clear()
+    from app.main import create_app
+
+    store, storage, dispatcher = Store(), Storage(), Dispatcher()
+    app = create_app()
+    app.dependency_overrides[recording_routes.get_recording_store] = lambda: store
+    app.dependency_overrides[r2.get_storage] = lambda: storage
+    app.dependency_overrides[analysis_dispatch.get_dispatcher] = lambda: dispatcher
+    state = {"user": USER}
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        id=state["user"], email="student@example.com", role="authenticated", claims={})
+    monkeypatch.setattr("app.core.auth.verify_supabase_token", lambda token, settings=None: AuthenticatedUser(
+        id=state["user"], email="student@example.com", role="authenticated", claims={}))
+    client = TestClient(app)
+    client.headers.update({"Authorization": "Bearer test"})
+    yield client, store, storage, dispatcher, state
+    config.get_settings.cache_clear()
+
+
+BODY = {"title": "Team update", "duration_s": 60.0, "consent": True, "video_mime": "video/mp4", "compressed": True}
+
+
+def create(client, **changes):
+    return client.post("/api/recordings", json={**BODY, **changes})
+
+
+def upload_audio(storage, session, seconds=60.0, **kw):
+    header, size = wav_header(seconds, **kw)
+    storage.put(session["audio_key"], "audio/wav", header, size=len(header) + size)
+
+
+# -- create -------------------------------------------------------------------------
+
+def test_create_makes_a_pending_upload_session_and_two_locked_links(api):
+    client, store, storage, _, _ = api
+    res = create(client, presentation_id=DECK)
+    assert res.status_code == 201
+    body = res.json()
+    session = store.sessions[body["session_id"]]
+    sid = body["session_id"]
+    assert session["audio_key"] == f"{USER}/{sid}/audio.wav"
+    assert session["video_key"] == f"{USER}/{sid}/video.mp4"
+    assert (session["status"], session["media_status"], session["session_type"]) == ("pending", "pending", "upload")
+    assert session["recording_consent"] is True and "deleted after 14 days" in session["recording_consent_text"]
+    assert session["presentation_id"] == DECK and session["duration_seconds"] == 60.0
+    assert session["retention_expires_at"] > session["recording_consent_at"]
+    assert storage.signed == [(session["audio_key"], "audio/wav", 900), (session["video_key"], "video/mp4", 900)]
+    assert body["audio_upload"]["method"] == "PUT"
+    assert body["video_upload"]["headers"] == {"Content-Type": "video/mp4"}
+
+
+def test_an_uncompressed_original_keeps_its_type_in_the_key(api):
+    client, store, _, _, _ = api
+    sid = create(client, video_mime="video/quicktime", compressed=False).json()["session_id"]
+    assert store.sessions[sid]["video_key"].endswith("/original.mov")
+
+
+@pytest.mark.parametrize("changes, status, code", [
+    ({"consent": False}, 422, "consent_required"),
+    ({"duration_s": 600.5}, 422, "too_long"),
+    ({"title": "  "}, 422, "validation_error"),
+    ({"title": "x" * 121}, 422, "validation_error"),
+    ({"video_mime": "video/avi"}, 422, "validation_error"),
+    ({"video_mime": "video/webm", "compressed": True}, 422, "validation_error"),
+    ({"presentation_id": "99999999-9999-4999-8999-999999999999"}, 404, "not_found"),
+])
+def test_create_refuses_bad_requests(api, changes, status, code):
+    client, store, storage, _, _ = api
+    res = create(client, **changes)
+    assert (res.status_code, res.json()["code"]) == (status, code)
+    assert store.sessions == {} and storage.signed == []
+
+
+def test_someone_elses_presentation_is_not_found(api):
+    client, _, _, _, state = api
+    state["user"] = OTHER
+    assert create(client, presentation_id=DECK).json()["detail"] == "We couldn't find that presentation."
+
+
+def test_outages_are_503(api):
+    client, store, storage, _, _ = api
+    storage.down = True
+    assert create(client).json()["code"] == "storage_unavailable"
+    storage.down, store.down = False, True
+    assert create(client).json()["code"] == "service_unavailable"
+
+
+def test_needs_sign_in(api):
+    client, *_ = api
+    client.headers.pop("Authorization")
+    client.app.dependency_overrides.pop(get_current_user)
+    assert client.post("/api/recordings", json=BODY).status_code == 401
+
+
+# -- audio-complete -------------------------------------------------------------------
+
+def test_audio_complete_checks_the_wav_queues_and_dispatches_the_run(api):
+    client, store, storage, dispatcher, _ = api
+    sid = create(client).json()["session_id"]
+    upload_audio(storage, store.sessions[sid], seconds=59.2, list_chunk=True)
+    res = client.post(f"/api/recordings/{sid}/audio-complete")
+    assert (res.status_code, res.json()) == (202, {"analysis_status": "queued"})
+    session = store.sessions[sid]
+    assert (session["media_status"], session["status"], session["progress"], session["progress_label"]) == (
+        "audio_ready", "processing", 5, "Waiting to start")
+    assert session["duration_seconds"] == 59.2 and session["audio_bytes"] > 1_000_000
+    assert store.runs == {(sid, "speech"): "run-1"} and dispatcher.runs == ["run-1"]
+    # A second call is refused and starts nothing.
+    assert client.post(f"/api/recordings/{sid}/audio-complete").json()["code"] == "invalid_state"
+    assert dispatcher.runs == ["run-1"]
+
+
+def test_missing_audio_is_upload_missing_and_keeps_the_session_pending(api):
+    client, store, _, dispatcher, _ = api
+    sid = create(client).json()["session_id"]
+    res = client.post(f"/api/recordings/{sid}/audio-complete")
+    assert (res.status_code, res.json()["code"]) == (409, "upload_missing")
+    assert store.sessions[sid]["media_status"] == "pending" and dispatcher.runs == []
+
+
+@pytest.mark.parametrize("kind, status, code", [
+    ("too_big", 413, "file_too_large"),
+    ("wrong_type", 422, "audio_invalid"),
+    ("stereo", 422, "audio_invalid"),
+    ("44k", 422, "audio_invalid"),
+    ("not_wav", 422, "audio_invalid"),
+    ("duration_mismatch", 422, "audio_invalid"),
+    ("over_ten_minutes", 422, "too_long"),
+])
+def test_bad_audio_is_refused_and_deleted(api, kind, status, code):
+    client, store, storage, dispatcher, _ = api
+    sid = create(client, duration_s=600 if kind == "over_ten_minutes" else 60).json()["session_id"]
+    key = store.sessions[sid]["audio_key"]
+    if kind == "too_big":
+        storage.put(key, "audio/wav", wav_header()[0], size=21 * 1024 * 1024)
+    elif kind == "wrong_type":
+        upload_audio(storage, store.sessions[sid])
+        storage.objects[key]["content_type"] = "audio/mpeg"
+    elif kind == "stereo":
+        upload_audio(storage, store.sessions[sid], channels=2)
+    elif kind == "44k":
+        upload_audio(storage, store.sessions[sid], rate=44_100)
+    elif kind == "not_wav":
+        storage.put(key, "audio/wav", b"ID3" + b"\0" * 100)
+    elif kind == "duration_mismatch":
+        upload_audio(storage, store.sessions[sid], seconds=50)
+    elif kind == "over_ten_minutes":
+        upload_audio(storage, store.sessions[sid], seconds=605)
+    res = client.post(f"/api/recordings/{sid}/audio-complete")
+    assert (res.status_code, res.json()["code"]) == (status, code)
+    assert key in storage.deleted and key not in storage.objects
+    assert store.sessions[sid]["media_status"] == "pending" and dispatcher.runs == []
+    if code == "file_too_large":
+        assert res.json()["detail"] == "This file is too large. Try compressing it first."
+
+
+def test_another_users_recording_is_not_found(api):
+    client, store, storage, _, state = api
+    sid = create(client).json()["session_id"]
+    upload_audio(storage, store.sessions[sid])
+    state["user"] = OTHER
+    for path in (f"/api/recordings/{sid}/audio-complete", f"/api/recordings/{sid}/video-complete"):
+        res = client.post(path)
+        assert (res.status_code, res.json()["detail"]) == (404, "We couldn't find that recording.")
+    assert client.delete(f"/api/recordings/{sid}").status_code == 404
+    assert sid in store.sessions
+
+
+# -- video-complete --------------------------------------------------------------------
+
+def ready_for_video(client, store, storage, **changes):
+    sid = create(client, **changes).json()["session_id"]
+    upload_audio(storage, store.sessions[sid])
+    client.post(f"/api/recordings/{sid}/audio-complete")
+    return sid
+
+
+def test_video_complete_marks_the_media_ready(api):
+    client, store, storage, _, _ = api
+    sid = ready_for_video(client, store, storage)
+    storage.put(store.sessions[sid]["video_key"], "video/mp4", size=80 * 1024 * 1024)
+    assert client.post(f"/api/recordings/{sid}/video-complete").status_code == 200
+    assert store.sessions[sid]["media_status"] == "ready"
+    assert store.sessions[sid]["video_bytes"] == 80 * 1024 * 1024
+    assert client.post(f"/api/recordings/{sid}/video-complete").status_code == 200  # repeat is fine
+
+
+def test_a_fresh_video_link_only_while_waiting_for_the_video(api):
+    client, store, storage, _, _ = api
+    sid = create(client).json()["session_id"]
+    assert client.post(f"/api/recordings/{sid}/video-link").json()["code"] == "invalid_state"
+    upload_audio(storage, store.sessions[sid])
+    client.post(f"/api/recordings/{sid}/audio-complete")
+    res = client.post(f"/api/recordings/{sid}/video-link")
+    assert res.status_code == 200 and res.json()["headers"] == {"Content-Type": "video/mp4"}
+    assert storage.signed[-1] == (store.sessions[sid]["video_key"], "video/mp4", 900)
+
+
+def test_video_before_audio_is_invalid_state(api):
+    client, store, storage, _, _ = api
+    sid = create(client).json()["session_id"]
+    storage.put(store.sessions[sid]["video_key"], "video/mp4", size=10)
+    assert client.post(f"/api/recordings/{sid}/video-complete").json()["code"] == "invalid_state"
+
+
+@pytest.mark.parametrize("changes, size, content_type, code", [
+    ({}, 111 * 1024 * 1024, "video/mp4", "file_too_large"),
+    ({"video_mime": "video/webm", "compressed": False}, 101 * 1024 * 1024, "video/webm", "file_too_large"),
+    ({}, 1000, "video/webm", "video_invalid"),
+])
+def test_bad_video_is_refused_and_deleted(api, changes, size, content_type, code):
+    client, store, storage, _, _ = api
+    sid = ready_for_video(client, store, storage, **changes)
+    key = store.sessions[sid]["video_key"]
+    storage.put(key, content_type, size=size)
+    assert client.post(f"/api/recordings/{sid}/video-complete").json()["code"] == code
+    assert key in storage.deleted and store.sessions[sid]["media_status"] == "audio_ready"
+
+
+def test_missing_video_is_upload_missing(api):
+    client, store, storage, _, _ = api
+    sid = ready_for_video(client, store, storage)
+    assert client.post(f"/api/recordings/{sid}/video-complete").json()["code"] == "upload_missing"
+
+
+# -- delete ------------------------------------------------------------------------------
+
+def test_delete_removes_both_objects_then_the_session(api):
+    client, store, storage, _, _ = api
+    sid = ready_for_video(client, store, storage)
+    keys = [store.sessions[sid]["audio_key"], store.sessions[sid]["video_key"]]
+    assert client.delete(f"/api/recordings/{sid}").status_code == 204
+    assert sid not in store.sessions and all(k in storage.deleted for k in keys)
+
+
+def test_delete_keeps_the_session_when_r2_is_down(api):
+    client, store, storage, _, _ = api
+    sid = create(client).json()["session_id"]
+    storage.down = True
+    assert client.delete(f"/api/recordings/{sid}").json()["code"] == "storage_unavailable"
+    assert sid in store.sessions
+
+
+# -- WAV header and real presigning -------------------------------------------------------
+
+def test_wav_header_parsing():
+    header, size = wav_header(10.0, list_chunk=True)
+    parsed = parse_wav_header(header)
+    assert (parsed.channels, parsed.sample_rate, parsed.bits) == (1, 16_000, 16)
+    assert wav_duration_s(parsed, len(header) + size) == 10.0
+    streamed, _ = wav_header(10.0, data_size=0xFFFFFFFF)
+    assert wav_duration_s(parse_wav_header(streamed), len(streamed) + size) == 10.0
+    assert parse_wav_header(b"RIFF\0\0\0\0WAVEdata\0\0\0\0") is None  # data before fmt
+    assert parse_wav_header(b"OggS" + b"\0" * 40) is None
+    float_fmt = header.replace(struct.pack("<HH", 1, 1), struct.pack("<HH", 3, 1), 1)
+    assert parse_wav_header(float_fmt) is None
+
+
+def test_presigned_put_is_locked_to_key_and_content_type():
+    settings = config.Settings(r2_account_id="acct", r2_access_key_id="key", r2_secret_access_key="secret",
+                               r2_bucket="bucket")
+    link = asyncio.run(R2Storage(settings).presign_put("u/s/audio.wav", "audio/wav", 900))
+    url = urlparse(link["url"])
+    query = parse_qs(url.query)
+    assert url.netloc == "acct.r2.cloudflarestorage.com" and url.path == "/bucket/u/s/audio.wav"
+    assert query["X-Amz-Expires"] == ["900"]
+    assert "content-type" in query["X-Amz-SignedHeaders"][0].split(";")
+    assert link["headers"] == {"Content-Type": "audio/wav"}
+
+
+def test_storage_without_keys_is_unavailable():
+    with pytest.raises(StorageUnavailable):
+        asyncio.run(R2Storage(config.Settings(r2_account_id="", r2_access_key_id="")).head("x"))
