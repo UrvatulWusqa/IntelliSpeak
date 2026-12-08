@@ -1,9 +1,9 @@
 """The speech pipeline's steps and progress (spec 6.1).
 
-Built so far: audio loading, the quality check (6.3), transcription (6.4) and
-the speech measures (6.5 to 6.7, 6.9). The later steps (voice, scoring) are
-listed with their progress values so the job flow is complete, and are skipped
-until their phases.
+Built so far: audio loading, the quality check (6.3), transcription (6.4), the
+speech measures (6.5 to 6.7, 6.9) and pitch and loudness (6.8). Scoring is
+listed with its progress value so the job flow is complete, and is skipped
+until Phase 6.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from analysis import voice
 from analysis.audio import SAMPLE_RATE, AudioFormatError, load_wav
 from analysis.hesitations import Voicing
 from analysis.measure import measure
@@ -41,7 +42,7 @@ STEPS = (
     Step("quality", 15, "Checking audio quality", True),     # 6.3
     Step("transcribe", 20, "Transcribing speech", True),     # 6.4 (20 to 60)
     Step("measure", 65, "Measuring pace and pauses", True),  # 6.5 to 6.7, 6.9
-    Step("voice", 75, "Analysing your voice", False),        # 6.8, Phase 5
+    Step("voice", 75, "Analysing your voice", True),         # 6.8
     Step("score", 85, "Scoring", False),                     # 6.9 to 6.12, Phase 6
 )
 SAVE = Step("save", 95, "Saving results", True)
@@ -73,6 +74,7 @@ class PipelineResult:
     quality: Quality
     speech: SpeechMap
     measures: dict[str, Any] | None = None  # analysis.measure output (6.5 to 6.7, 6.9)
+    voice: dict[str, Any] | None = None  # analysis.voice.as_measures output (6.8)
     result: dict[str, Any] | None = None  # the speech-result-1 contract (6.13), from Phase 6
     metrics_ms: dict[str, int] = field(default_factory=dict)
     skipped_steps: list[str] = field(default_factory=list)
@@ -136,7 +138,8 @@ def run_pipeline(wav: bytes, transcriber: Transcriber, progress: Progress, *,
         raise
     metrics["total"] = _ms(total)
     return PipelineResult(transcript=state["transcript"], quality=state["quality"], speech=state["speech"],
-                          measures=state.get("measures"), metrics_ms=metrics, skipped_steps=skipped)
+                          measures=state.get("measures"), voice=state.get("voice"), metrics_ms=metrics,
+                          skipped_steps=skipped)
 
 
 def _run_steps(wav: bytes, transcriber: Transcriber, progress: Progress, vad: SileroVad | None,
@@ -187,6 +190,11 @@ def _run_steps(wav: bytes, transcriber: Transcriber, progress: Progress, vad: Si
                      m["metrics"]["avg_wpm"]["value"], m["metrics"]["fillers_total"]["value"],
                      m["metrics"]["fillers_certain"]["value"], m["metrics"]["repeats"]["value"],
                      m["metrics"]["pauses"]["value"], m["metrics"]["hesitations"]["value"])
+        elif step.key == "voice":
+            v = state["voice"] = voice.as_measures(voice.analyse(samples, state["speech"]))
+            log.info("voice pitch_hz=%s pitch_st=%s loudness_db=%s voiced_frames=%s",
+                     v["metrics"]["pitch_variation"]["value"], v["metrics"]["pitch_range"]["value"],
+                     v["metrics"]["loudness_variation"]["value"], v["voiced_frames"])
         metrics[step.key] = _ms(started)
 
 

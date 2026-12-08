@@ -113,6 +113,7 @@ def transcribe_file(wav: bytes) -> dict:
     from analysis.hesitations import warm_up
     from analysis.measure import summary
     from analysis.pipeline import run_pipeline
+    from analysis.voice import summary as voice_summary
     from analysis.transcribe import Transcriber
 
     warm_up()
@@ -120,7 +121,8 @@ def transcribe_file(wav: bytes) -> dict:
     outcome = run_pipeline(wav, transcriber, lambda progress, label: None)
     return {"transcript": outcome.transcript.to_dict(), "metrics_ms": outcome.metrics_ms,
             "quality": outcome.quality.to_dict(), "skipped": outcome.skipped_steps,
-            "measures": summary(outcome.measures) if outcome.measures else None}
+            "measures": summary(outcome.measures) if outcome.measures else None,
+            "voice": voice_summary(outcome.voice) if outcome.voice else None}
 
 
 @app.local_entrypoint()
@@ -134,7 +136,8 @@ def analyze_file(path: str, save_transcript: bool = False):
     transcript = Transcript.from_dict(out["transcript"])
     print(json.dumps({"file": wav.name, "model": transcript.model, "wall_s": round(time.perf_counter() - started, 1),
                       "metrics_ms": out["metrics_ms"], "quality": out["quality"], "steps_not_built": out["skipped"],
-                      "summary": transcript.summary(), "measures": out.get("measures")}, indent=2))
+                      "summary": transcript.summary(), "measures": out.get("measures"),
+                      "voice": out.get("voice")}, indent=2))
     if save_transcript:
         print("saved", transcript.save(TRANSCRIPTS / f"{wav.stem}.json"))
 

@@ -88,7 +88,7 @@ def test_replay_reads_a_saved_transcript_and_its_wav(tmp_path):
     report = replay.replay(str(path), wav)
     assert report["summary"]["fillers"] == 1
     assert report["wav_s"] == 2.0 and report["wav_matches"] is True
-    assert report["steps"] == {"measure": "built", "voice": "not built yet", "score": "not built yet"}
+    assert report["steps"] == {"measure": "built", "voice": "built", "score": "not built yet"}
     assert report["measures"]["fillers"] == "1 (1 certain, 0 likely)"
     assert "events" not in report and "events" in replay.replay(str(path), wav, events=True)
     assert replay.default_wav("2minVideo.medium").name == "2minVideo.wav"

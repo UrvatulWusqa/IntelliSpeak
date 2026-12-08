@@ -7,8 +7,9 @@ Transcripts are saved by ``modal run modal_app/analysis_app.py::analyze_file
 --save-transcript`` and by the benchmark into analysis/dev/transcripts/.
 With the WAV and the VAD model on the laptop (``python analysis/dev/fetch_models.py
 --vad analysis/dev/models/silero_vad.onnx``) it also runs the quality check
-(6.3) and the hesitation check (6.7, pYIN); without them hesitations read 0.
-Then the speech measures (6.5 to 6.7, 6.9) and the steps still to build.
+(6.3), the hesitation check (6.7) and pitch and loudness (6.8, pYIN); without
+them hesitations read 0 and there are no voice metrics. Then the speech
+measures (6.5 to 6.7, 6.9) and the steps still to build.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from analysis import voice
 from analysis.audio import duration_s, load_wav
 from analysis.measure import measure, summary
 from analysis.pipeline import STEPS
@@ -60,6 +62,7 @@ def replay(name: str, wav: Path | None = None, *, events: bool = False) -> dict:
             speech = SileroVad().speech(samples)
             q = check_quality(samples, speech)
             report["quality"] = {"error": q.error, **q.to_dict()}
+            report["voice"] = voice.summary(voice.as_measures(voice.analyse(samples, speech)))
         else:
             report["quality"] = "VAD model missing (see the module docstring)"
     else:
