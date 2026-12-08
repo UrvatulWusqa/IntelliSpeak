@@ -288,7 +288,8 @@ python -m modal serve  --env dev modal_app/analysis_app.py     # reloads on code
 python -m modal run    --env dev modal_app/analysis_app.py::analyze_file --path samples/talk.wav --save-transcript
 python -m modal run    --env dev modal_app/analysis_app.py::benchmark   # spec 10.3, writes docs/module-4/benchmark-results.md
 python -m modal run    --env dev modal_app/analysis_app.py::pad_check   # leading-silence test, docs/module-4/padding-test.md
-python -m analysis.dev.replay talk                             # CPU only: quality check and transcript summary
+python -m analysis.dev.replay talk                             # CPU only: quality check, transcript summary, speech measures
+python -m analysis.dev.replay talk --events                    # plus timestamped fillers, repeats, pauses (local only)
 ```
 
 Modal's free credit is small, so use 1- to 2-minute clips, save transcripts once and work on the
@@ -299,11 +300,15 @@ but any change to the Dockerfile or its two requirements files rebuilds the whol
 of build time), so batch those changes.
 
 What a run does (spec 6.1): download the WAV, the quality check (speech share and length, loudness,
-clipping, noise), then transcription. A recording with no speech (`no_speech`) or too quiet to use
+clipping, noise), transcription, then the speech measures (spec 6.5 to 6.7, 6.9: fillers split into
+certain and likely, repeats, false starts, pauses, pace, the pace chart, pace consistency and possible
+hesitations). A recording with no speech (`no_speech`) or too quiet to use
 (`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
 the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
 kept for the report (from Phase 6). Transcription progress moves from 20% to 58% on an estimate,
-because the model has no progress callback.
+because the model has no progress callback. The measures are kept with the run's outcome and saved in
+the speech result from Phase 6. The first pYIN call (hesitations) compiles for about 30 s on a new
+laptop install; numba caches it after that, and the image caches it at build time.
 
 #### Module 4 uploads (backend)
 

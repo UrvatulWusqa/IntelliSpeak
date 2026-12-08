@@ -34,12 +34,18 @@ ARG CRISPER_BACKEND=ct2
 COPY analysis/dev/fetch_models.py analysis/dev/fetch_models.py
 RUN python analysis/dev/fetch_models.py --backend ${CRISPER_BACKEND} ${CRISPER_MODELS}
 
-# Packages added after the model layers (VAD now, pitch later), so with plain
-# Docker adding one doesn't re-convert the models; then the Silero VAD model.
+# Packages added after the model layers (VAD, pYIN), so with plain Docker
+# adding one doesn't re-convert the models; then the Silero VAD model, and one
+# pYIN call so numba's compiled code is cached in the image (the first call
+# otherwise compiles for about 30 s). The generic CPU target keeps that cache
+# valid on whichever machine runs the container.
 # (Modal rebuilds the whole file when it changes: a few minutes of build CPU.)
+ENV NUMBA_CACHE_DIR=/models/numba \
+    NUMBA_CPU_NAME=generic
 COPY analysis/requirements-late.txt analysis/requirements-late.txt
 RUN pip install -r analysis/requirements-late.txt \
-    && python analysis/dev/fetch_models.py --vad /models/vad/silero_vad.onnx
+    && python analysis/dev/fetch_models.py --vad /models/vad/silero_vad.onnx \
+    && python -c "import numpy as np, librosa; librosa.pyin(np.zeros(4800, np.float32), fmin=65, fmax=400, sr=16000, frame_length=1024, hop_length=320)"
 
 # Everything is in the image now; never reach the Hugging Face Hub at run time.
 ENV HF_HUB_OFFLINE=1 \

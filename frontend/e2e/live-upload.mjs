@@ -296,6 +296,7 @@ try {
     check(run?.module === 'speech' && run.status === 'done' && run.runner === 'modal',
       `the speech run finished on Modal (${run?.status}, ${run?.runner}, attempts ${run?.attempts}${run?.error_code ? `, ${run.error_code}` : ''})`);
     check('quality' in (run?.metrics_ms || {}), 'the quality check ran');
+    check('measure' in (run?.metrics_ms || {}), `the speech measures ran (${run?.metrics_ms?.measure} ms)`);
     const fillers = (tr?.words || []).filter((w) => w.kind === 'filler').length;
     check(tr && tr.words.length > 0, `the transcript is saved (${tr?.model} ${tr?.model_version}: ${tr?.words.length} words, ${fillers} fillers, ${tr?.segments.length} segments, ${tr?.duration_s} s)`);
     check(s.status === 'report_ready' && s.progress === 100 && Boolean(s.report_completed_at), `the session finished (${s.status}, ${s.progress}%) ${after}`);

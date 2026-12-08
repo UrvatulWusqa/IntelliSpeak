@@ -39,8 +39,8 @@ class RawWord(Protocol):
 
 
 def normalise(token: str) -> str:
-    """Lower case without brackets or punctuation, for matching ("[Um]," -> "um")."""
-    return re.sub(r"[^\w'-]", "", token.lower()).strip("-'")
+    """Lower case without brackets or punctuation, for matching ("[Um]," -> "um", "I’d" -> "i'd")."""
+    return re.sub(r"[^\w'-]", "", token.lower().replace("’", "'").replace("‘", "'")).strip("-'")
 
 
 def classify(token: str) -> str:
@@ -86,25 +86,30 @@ def collapse_loops(words: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], i
     return out, dropped
 
 
+def ends_sentence(token: str) -> bool:
+    return bool(_SENTENCE_END.search(token))
+
+
+def segment_ranges(words: list[dict[str, Any]], gap_s: float = SEGMENT_GAP_S) -> list[tuple[int, int]]:
+    """Token index ranges ``[start, end)`` of the segments: split after sentence
+    punctuation and at silences of ``gap_s`` or more."""
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    for i, word in enumerate(words):
+        if i > start and word["s"] - words[i - 1]["e"] >= gap_s:
+            ranges.append((start, i))
+            start = i
+        if ends_sentence(word["w"]):
+            ranges.append((start, i + 1))
+            start = i + 1
+    if start < len(words):
+        ranges.append((start, len(words)))
+    return ranges
+
+
 def build_segments(words: list[dict[str, Any]], gap_s: float = SEGMENT_GAP_S) -> list[dict[str, Any]]:
-    """Splits after sentence punctuation and at silences of ``gap_s`` or more."""
-    segments: list[dict[str, Any]] = []
-    current: list[dict[str, Any]] = []
-
-    def close() -> None:
-        if current:
-            segments.append({"s": current[0]["s"], "e": current[-1]["e"],
-                             "text": " ".join(w["w"] for w in current)})
-            current.clear()
-
-    for word in words:
-        if current and word["s"] - current[-1]["e"] >= gap_s:
-            close()
-        current.append(word)
-        if _SENTENCE_END.search(word["w"]):
-            close()
-    close()
-    return segments
+    return [{"s": words[a]["s"], "e": words[b - 1]["e"], "text": " ".join(w["w"] for w in words[a:b])}
+            for a, b in segment_ranges(words, gap_s)]
 
 
 @dataclass

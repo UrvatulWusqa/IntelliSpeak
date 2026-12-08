@@ -1,8 +1,9 @@
 """The speech pipeline's steps and progress (spec 6.1).
 
-Built so far: audio loading, the quality check (6.3) and transcription (6.4).
-The later steps (pace and pauses, voice, scoring) are listed with their
-progress values so the job flow is complete, and are skipped until their phases.
+Built so far: audio loading, the quality check (6.3), transcription (6.4) and
+the speech measures (6.5 to 6.7, 6.9). The later steps (voice, scoring) are
+listed with their progress values so the job flow is complete, and are skipped
+until their phases.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from typing import Any
 import numpy as np
 
 from analysis.audio import SAMPLE_RATE, AudioFormatError, load_wav
+from analysis.hesitations import Voicing
+from analysis.measure import measure
 from analysis.quality import Quality, check_quality
 from analysis.transcribe import Transcriber, TranscriptionError
 from analysis.transcript import Transcript
@@ -37,7 +40,7 @@ STEPS = (
     Step("prepare", 10, "Preparing audio", True),
     Step("quality", 15, "Checking audio quality", True),     # 6.3
     Step("transcribe", 20, "Transcribing speech", True),     # 6.4 (20 to 60)
-    Step("measure", 65, "Measuring pace and pauses", False),  # 6.5 to 6.7, Phase 4
+    Step("measure", 65, "Measuring pace and pauses", True),  # 6.5 to 6.7, 6.9
     Step("voice", 75, "Analysing your voice", False),        # 6.8, Phase 5
     Step("score", 85, "Scoring", False),                     # 6.9 to 6.12, Phase 6
 )
@@ -69,6 +72,7 @@ class PipelineResult:
     transcript: Transcript
     quality: Quality
     speech: SpeechMap
+    measures: dict[str, Any] | None = None  # analysis.measure output (6.5 to 6.7, 6.9)
     result: dict[str, Any] | None = None  # the speech-result-1 contract (6.13), from Phase 6
     metrics_ms: dict[str, int] = field(default_factory=dict)
     skipped_steps: list[str] = field(default_factory=list)
@@ -118,18 +122,21 @@ def _ms(started: float) -> int:
 
 
 def run_pipeline(wav: bytes, transcriber: Transcriber, progress: Progress, *,
-                 vad: SileroVad | None = None, ticker_interval_s: float = 2.0) -> PipelineResult:
+                 vad: SileroVad | None = None, voicing: Voicing | None = None,
+                 ticker_interval_s: float = 2.0) -> PipelineResult:
+    """``voicing`` replaces pYIN in the hesitation check (tests)."""
     metrics: dict[str, int] = {}
     skipped: list[str] = []
     total = time.perf_counter()
+    state: dict[str, Any] = {"voicing": voicing}
     try:
-        _run_steps(wav, transcriber, progress, vad, ticker_interval_s, metrics, skipped, state := {})
+        _run_steps(wav, transcriber, progress, vad, ticker_interval_s, metrics, skipped, state)
     except PipelineError as exc:
         exc.metrics_ms = dict(metrics)
         raise
     metrics["total"] = _ms(total)
     return PipelineResult(transcript=state["transcript"], quality=state["quality"], speech=state["speech"],
-                          metrics_ms=metrics, skipped_steps=skipped)
+                          measures=state.get("measures"), metrics_ms=metrics, skipped_steps=skipped)
 
 
 def _run_steps(wav: bytes, transcriber: Transcriber, progress: Progress, vad: SileroVad | None,
@@ -174,6 +181,12 @@ def _run_steps(wav: bytes, transcriber: Transcriber, progress: Progress, vad: Si
             if not transcript.words:
                 raise PipelineError("no_speech", "no words transcribed", quality)
             progress(TRANSCRIBE_END, step.label)
+        elif step.key == "measure":
+            m = state["measures"] = measure(state["transcript"], samples, state["speech"], state["voicing"])
+            log.info("measure wpm=%s fillers=%s certain=%s repeats=%s pauses=%s hesitations=%s",
+                     m["metrics"]["avg_wpm"]["value"], m["metrics"]["fillers_total"]["value"],
+                     m["metrics"]["fillers_certain"]["value"], m["metrics"]["repeats"]["value"],
+                     m["metrics"]["pauses"]["value"], m["metrics"]["hesitations"]["value"])
         metrics[step.key] = _ms(started)
 
 

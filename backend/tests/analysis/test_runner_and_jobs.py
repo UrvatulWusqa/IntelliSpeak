@@ -223,7 +223,8 @@ def test_the_pipeline_lists_every_spec_step_in_order():
     seen = []
     outcome = run_pipeline(wav(), FakeTranscriber(), lambda p, label: seen.append(p), vad=FakeVad())
     assert seen == [10, 15, 20, 60, 65, 75, 85]
-    assert outcome.skipped_steps == ["measure", "voice", "score"]
+    assert outcome.skipped_steps == ["voice", "score"]
+    assert outcome.measures["metrics"]["avg_wpm"]["label"] == "measured"
     assert outcome.quality.speech_s == pytest.approx(8.0, abs=0.05)
 
 

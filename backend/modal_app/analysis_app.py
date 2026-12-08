@@ -44,6 +44,11 @@ APP_NAME = "intellispeak-analysis"
 RUN_MODEL = os.environ.get("CRISPER_MODEL", "turbo")
 BENCH_MODELS = ("medium", "turbo", "large")
 T4_USD_PER_S = 0.000164  # Modal's T4 price, for the benchmark's cost estimate
+# The CLI's --env is applied before this file is imported. A container stays up
+# this long after a job, billed: dev keeps it short to save credit (warm reuse
+# hardly happens while developing); main keeps the spec's 60 s (7.2).
+DEPLOY_ENV = modal.config.config.get("environment") or ""
+SCALEDOWN_S = 15 if DEPLOY_ENV == "dev" else 60
 BOOTED = time.time()
 
 _BUILD_FILES = modal.FilePatternMatcher(
@@ -73,10 +78,12 @@ def _job_parts():
     """Kept for the life of the container, so a warm container skips the model load."""
     if not _warm:
         from analysis.config import AnalysisSettings
+        from analysis.hesitations import warm_up
         from analysis.jobs import AudioStore, JobClient
         from analysis.transcribe import Transcriber
         from analysis.vad import SileroVad
 
+        warm_up()  # librosa's imports and pYIN compile overlap the model load
         settings = AnalysisSettings.from_env()
         _warm["jobs"] = JobClient.from_settings(settings)
         _warm["store"] = AudioStore(settings)
@@ -86,7 +93,7 @@ def _job_parts():
 
 
 @app.function(
-    image=run_image, gpu="T4", timeout=900, scaledown_window=60, max_containers=2,
+    image=run_image, gpu="T4", timeout=900, scaledown_window=SCALEDOWN_S, max_containers=2,
     secrets=[modal.Secret.from_name("intellispeak-supabase"), modal.Secret.from_name("intellispeak-r2")],
 )
 def analyze_session(run_id: str) -> str:
@@ -103,13 +110,17 @@ def analyze_session(run_id: str) -> str:
 
 @app.function(image=run_image, gpu="T4", timeout=900, scaledown_window=2)
 def transcribe_file(wav: bytes) -> dict:
+    from analysis.hesitations import warm_up
+    from analysis.measure import summary
     from analysis.pipeline import run_pipeline
     from analysis.transcribe import Transcriber
 
+    warm_up()
     transcriber = Transcriber(os.environ.get("CRISPER_MODEL", "turbo"), "ct2", "cuda")
     outcome = run_pipeline(wav, transcriber, lambda progress, label: None)
     return {"transcript": outcome.transcript.to_dict(), "metrics_ms": outcome.metrics_ms,
-            "quality": outcome.quality.to_dict(), "skipped": outcome.skipped_steps}
+            "quality": outcome.quality.to_dict(), "skipped": outcome.skipped_steps,
+            "measures": summary(outcome.measures) if outcome.measures else None}
 
 
 @app.local_entrypoint()
@@ -123,7 +134,7 @@ def analyze_file(path: str, save_transcript: bool = False):
     transcript = Transcript.from_dict(out["transcript"])
     print(json.dumps({"file": wav.name, "model": transcript.model, "wall_s": round(time.perf_counter() - started, 1),
                       "metrics_ms": out["metrics_ms"], "quality": out["quality"], "steps_not_built": out["skipped"],
-                      "summary": transcript.summary()}, indent=2))
+                      "summary": transcript.summary(), "measures": out.get("measures")}, indent=2))
     if save_transcript:
         print("saved", transcript.save(TRANSCRIPTS / f"{wav.stem}.json"))
 
