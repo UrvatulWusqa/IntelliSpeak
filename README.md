@@ -313,7 +313,7 @@ variation in dB, and the windows the observations use), then the score and feedb
 four subscores and the score, observations, a two-sentence summary, strengths and up to three
 recommendations with exercises at the user's level). The run saves the speech result (6.13) in
 `analysis_results.metrics`, and the session's overall score is the speech score until Module 8.
-Every scoring number is in `analysis/scoring/speech_v1.yaml`; change it there and bump the version.
+Every scoring number is in `analysis/scoring/speech_v1_1.yaml`; change it there and bump the version.
 A recording with no speech (`no_speech`) or too quiet to use
 (`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
 the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
@@ -363,6 +363,7 @@ installed Microsoft Edge:
 | `npm run check:import` | The import page and imported decks | Mocked |
 | `npm run check:upload` | The Upload page: refused files, MP4/MOV/WebM converted in Edge (WAV and 720p copy), leaving mid-upload, Cancel, at 1366 and 390 px | Mocked |
 | `npm run check:report` | The report page: Speech & Voice tab with sample results at 1366 and 390 px, tabs by keyboard and URL, playback from an observation, a deleted recording, live progress through a mocked Realtime socket, Retry, not found, `/reports` and the Dashboard links | Mocked |
+| `npm run check:live-report -- <clip>` | One upload through the real Upload page, R2 and the Modal dev app, watched live on the report page; every Speech & Voice section, playback from two observations, and Retry on a second (tone-only) session; screenshots at 1366 and 390 px; then both sessions, their files and the test user are deleted (a few cents of Modal credit) | Live |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
 | `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
 

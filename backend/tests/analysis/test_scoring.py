@@ -44,8 +44,10 @@ def test_pace_without_consistency_uses_the_band_alone():
     assert score.pace(rates(wpm=None), CFG) is None
 
 
-@pytest.mark.parametrize("definite, half, expected", [(1, 0, 100), (0.5, 0, 100), (8, 0, 0), (4.5, 0, 50),
-                                                      (0, 9, 50), (2, 2, round(100 * 5 / 7))])
+# speech-v1.1: full marks at 0.5 events a minute or fewer, 0 at 6 or more.
+@pytest.mark.parametrize("definite, half, expected", [(0.5, 0, 100), (0.2, 0, 100), (6, 0, 0), (8, 0, 0),
+                                                      (3.25, 0, 50), (0, 6.5, 50), (1, 0, round(100 * 5 / 5.5)),
+                                                      (2, 2, round(100 * 3 / 5.5))])
 def test_fluency(definite, half, expected):
     assert score.fluency(rates(definite_pm=definite, half_pm=half), CFG) == expected
 
@@ -83,7 +85,7 @@ def test_the_weighted_total_and_missing_subscores():
 
 
 def test_the_settings_file_has_the_version_and_weights_that_sum_to_one():
-    assert CFG["version"] == "speech-v1"
+    assert CFG["version"] == "speech-v1.1"
     assert sum(CFG["weights"].values()) == pytest.approx(1.0)
 
 
@@ -150,7 +152,7 @@ def types(measures, voice=None, words=()):
 def test_strong_pause_quotes_the_next_words():
     found = feedback.find_observations(make_measures(pauses=[pause(8.5, 1.5, True)]), None, WORDS, CFG)
     assert [(o["type"], o["positive"], o["severity"]) for o in found] == [("strong_pause", True, 1)]
-    assert found[0]["text"] == "Strong pause before “Our second priority is…”"
+    assert found[0]["text"] == "Strong pause before you said “Our second priority is…”"
     for p in (pause(8, 0.8, True), pause(8, 3.5, True), pause(8, 1.5, False)):
         assert types(make_measures(pauses=[p]), words=WORDS) == []
 
@@ -177,7 +179,7 @@ def test_filler_clusters():
     four = [filler(10), filler(15), filler(20), filler(30, "like", False)]
     found = feedback.find_observations(make_measures(fillers=four), None, [], CFG)
     assert [(o["type"], o["severity"]) for o in found] == [("filler_cluster", 2)]
-    assert found[0]["text"] == "4 filler words in 30 seconds (“um” ×3, “like”)"
+    assert found[0]["text"] == "4 filler words in 30 seconds. You said “um” ×3, “like”"
     five = feedback.find_observations(make_measures(fillers=[filler(10 + k * 4) for k in range(5)]), None, [], CFG)
     assert five[0]["severity"] == 3
     assert types(make_measures(fillers=[filler(10), filler(30), filler(50)])) == []
@@ -185,7 +187,7 @@ def test_filler_clusters():
 
 def test_repeated_openers():
     found = feedback.find_observations(make_measures(openers=["so", "so", "so", "and"]), None, [], CFG)
-    assert [o["text"] for o in found] == ["“So” started three sentences in a row"]
+    assert [o["text"] for o in found] == ["You said “So” to start three sentences in a row"]
     assert types(make_measures(openers=["so", "so", "and", "so"])) == []
 
 
@@ -193,7 +195,7 @@ def test_repetition():
     m = make_measures(repeats=[{"w": "we", "s": 40.0, "e": 40.5, "n": 1}],
                       false_starts=[{"w": "th-", "s": 48.0, "e": 48.2}])
     found = feedback.find_observations(m, None, [], CFG)
-    assert [o["text"] for o in found] == ["Several restarts here (“we we”, “th-”)"]
+    assert [o["text"] for o in found] == ["Several restarts here. You said “we we”, “th-”"]
     apart = make_measures(repeats=[{"w": "we", "s": 40.0, "e": 40.5, "n": 1}],
                           false_starts=[{"w": "th-", "s": 60.0, "e": 60.2}])
     assert types(apart) == []
@@ -264,19 +266,61 @@ def test_each_trigger_fires_on_its_case_only():
     last_fast = make_measures(segments=[seg(0, 130), seg(1, 130), seg(2, 150)], fastest=2)
     assert triggers(last_fast, good, rates()) == ["slow_close"]
     assert triggers(calm, {**good, "fluency": 60}, rates()) == ["replace_fillers"]
-    opener = [{"type": "repeated_opener", "text": "“So” started three sentences in a row"}]
+    opener = [{"type": "repeated_opener", "text": "You said “So” to start three sentences in a row"}]
     assert triggers(calm, good, rates(), opener) == ["vary_openers"]
     assert triggers(calm, good, rates(boundary_pm=0.8)) == ["pause_after_ideas"]
     assert triggers(calm, good, rates(long_mid_pm=0.4)) == ["prepare_transitions"]
     assert triggers(calm, {**good, "vocal_variety": 50}, rates(pitch_st=3.0)) == ["vary_voice"]
+    # a section above max(170, average x 1.2) that isn't the last one
+    middle_fast = make_measures(segments=[seg(0, 130), seg(1, 180), seg(2, 130)], fastest=1)
+    assert triggers(middle_fast, good, rates()) == ["slow_sections"]
+    # 169 is above average x 1.2 (168) but not above 170: no trigger
+    assert triggers(make_measures(segments=[seg(0, 130), seg(1, 169), seg(2, 130)], fastest=1), good, rates()) == []
+    # too few words in the segment to count, as for the observation
+    assert triggers(make_measures(segments=[seg(0, 130), seg(1, 190, words=5), seg(2, 130)], fastest=1), good,
+                    rates()) == []
+
+
+def test_slow_sections_text_names_the_fastest_pace():
+    m = make_measures(segments=[seg(0, 130), seg(1, 180), seg(2, 190), seg(3, 130)], fastest=2)
+    key, area, title, short, long = feedback._texts("slow_sections", m, rates(), [], CFG)
+    assert (area, title) == ("steady_pace", "Slow down in faster sections")
+    assert long.startswith("Two parts of your talk reached about 190 wpm, against your average of 140.")
+
+
+def obs(kind, severity, effect=0.5, t=10.0, positive=False):
+    return {"t": t, "t_end": t + 5, "type": kind, "severity": severity, "positive": positive,
+            "text": "", "metric": "", "_effect": effect}
+
+
+def test_a_severity_2_observation_gives_a_recommendation_when_no_trigger_fires():
+    calm = make_measures()
+    good = {"pace": 100, "fluency": 100, "pausing": 100, "vocal_variety": 100}
+    assert feedback.recommendations(calm, good, rates(), [], cfg=CFG) == []
+    assert feedback.recommendations(calm, good, rates(), [obs("repetition", 1), obs("strong_pause", 1, positive=True)],
+                                    cfg=CFG) == []
+    recs = feedback.recommendations(calm, good, rates(), [obs("monotone_stretch", 2, 0.9), obs("filler_cluster", 3, 0.1)],
+                                    cfg=CFG)
+    assert [r["trigger"] for r in recs] == ["replace_fillers"]  # the top one: severity first
+    recs = feedback.recommendations(calm, good, rates(), [obs("monotone_stretch", 2, 0.2), obs("hesitation_pause", 2, 0.8)],
+                                    cfg=CFG)
+    assert [(r["trigger"], r["area"]) for r in recs] == [("prepare_transitions", "pausing")]
+    assert len(recs[0]["exercises"]) == 2
+
+
+def test_the_fallback_is_not_used_when_a_trigger_fired():
+    m = make_measures(wpm=170)
+    good = {"pace": 90, "fluency": 100, "pausing": 100, "vocal_variety": 100}
+    recs = feedback.recommendations(m, good, rates(), [obs("filler_cluster", 3)], cfg=CFG)
+    assert [r["trigger"] for r in recs] == ["slow_pace"]
 
 
 def test_every_text_fits_its_length_limit():
-    m = make_measures(wpm=170, consistency=50, segments=[seg(0, 130), seg(1, 130), seg(2, 190)], fastest=2,
+    m = make_measures(wpm=170, consistency=50, segments=[seg(0, 130), seg(1, 130), seg(2, 210)], fastest=2,
                       pauses=[pause(20, 2.5, False)], fillers=[filler(5)])
-    opener = [{"type": "repeated_opener", "text": "“Basically” started four sentences in a row"}]
+    opener = [{"type": "repeated_opener", "text": "You said “Basically” to start four sentences in a row"}]
     cands = feedback._candidates(m, ALL_WEAK, rates(boundary_pm=0.5, long_mid_pm=0.5, pitch_st=2.5), opener, CFG)
-    assert len(cands) == 8  # all but raise_pace (pace can't be both fast and slow)
+    assert len(cands) == 9  # all but raise_pace (pace can't be both fast and slow)
     count = lambda text: len(re.findall(r"[\w’'-]+", text))  # noqa: E731
     for key, _, title, short, long in cands:
         assert count(short) <= 15, (key, short)
@@ -342,7 +386,7 @@ def test_the_result_follows_the_contract_and_feeds_module_2():
                 "quality", "metrics", "fillers_by_word", "pace_segments", "subscores", "score", "summary",
                 "strengths", "observations", "recommendations"):
         assert key in r, key
-    assert (r["schema"], r["status"], r["scoring_version"]) == ("speech-result-1", "ok", "speech-v1")
+    assert (r["schema"], r["status"], r["scoring_version"]) == ("speech-result-1", "ok", "speech-v1.1")
     assert r["subscores"]["vocal_variety"] is None and r["score"] is not None
     assert r["quality"]["confidence"] == "high"
     assert {"pitch_variation", "pitch_range", "loudness_variation"}.isdisjoint(r["metrics"])  # no voice given

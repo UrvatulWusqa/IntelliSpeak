@@ -1,7 +1,10 @@
 # Speech scoring, observations and recommendations (Module 4 spec 6.10 to 6.12).
 # Starting values: the accuracy study (10.2) adjusts them and publishes speech-v2.
 # ramp(x, a, b) rises from 0 at a to 1 at b (falls when a > b), clamped to 0..1.
-version: speech-v1
+# speech-v1.1: boundary pauses and openers use punctuation sentences, fluency
+# ramp 6 -> 0.5, "Slow down in faster sections", and a recommendation from the
+# top observation instead of none. Each result stores the version it was scored with.
+version: speech-v1.1
 
 weights: {pace: 0.30, fluency: 0.35, pausing: 0.15, vocal_variety: 0.20}
 
@@ -14,7 +17,7 @@ pace:
 
 fluency:
   contextual_weight: 0.5       # likely fillers, repeats, false starts, hesitations count half
-  ramp: [8, 1]                 # events per minute: 0 at 8 or more, full marks at 1 or fewer
+  ramp: [6, 0.5]               # events per minute: 0 at 6 or more, full marks at 0.5 or fewer
 
 pausing:
   long_mid_ramp: [0.3, 1.5]    # long mid-sentence pauses per minute
@@ -65,6 +68,9 @@ recommendations:
   boundary_per_min_below: 1
   long_mid_per_min: 0.3
   vocal_variety_below: 60
+  # With no trigger fired, an observation of this severity or more still gives
+  # one recommendation (the top observation's), so the report never says "no changes".
+  from_observation_severity: 2
   # Exercises tried first for each recommendation (Module 2 catalogue ids); the
   # rest of the focus area's catalogue at the user's level fills to 2.
   exercises:
@@ -72,6 +78,7 @@ recommendations:
     raise_pace: [one-minute-word-count, metronome-read]
     even_pace: [metronome-read, mark-your-pauses]
     slow_close: [trim-dont-rush, one-minute-word-count]
+    slow_sections: [metronome-read, pace-ladder]
     replace_fillers: [pause-instead-of-um, filler-free-minute]
     vary_openers: [start-without-so, slow-first-sentence]
     pause_after_ideas: [the-power-pause, pause-for-emphasis]

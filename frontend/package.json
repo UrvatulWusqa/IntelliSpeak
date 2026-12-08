@@ -15,7 +15,8 @@
     "check:flow": "node e2e/full-flow.mjs",
     "check:layout": "node e2e/layout-check.mjs",
     "check:live": "node e2e/live-run.mjs",
-    "check:live-upload": "node e2e/live-upload.mjs"
+    "check:live-upload": "node e2e/live-upload.mjs",
+    "check:live-report": "node e2e/live-report.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

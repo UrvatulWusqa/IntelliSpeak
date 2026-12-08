@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
+export const STALL_MS = 3000;
+
 export const SESSION_COLUMNS =
   'id, title, session_type, status, overall_score, duration_seconds, progress, progress_label, created_at, '
   + 'report_completed_at, media_status, retention_expires_at';
@@ -47,6 +49,15 @@ export default function useSessionProgress(sessionId) {
       supabase.removeChannel(channel);
     };
   }, [sessionId, load]);
+
+  // Safety net for a missed Realtime event: a session still at 95% ("Saving
+  // results") after 3 s is read again, once per stall.
+  const stalled = session?.status === 'processing' && (session?.progress ?? 0) >= 95;
+  useEffect(() => {
+    if (!stalled) return undefined;
+    const timer = setTimeout(load, STALL_MS);
+    return () => clearTimeout(timer);
+  }, [stalled, session?.progress, session?.progress_label, load]);
 
   // The page also updates the row itself after Retry, before Realtime confirms.
   const patch = useCallback((changes) => setSession((s) => (s ? { ...s, ...changes } : s)), []);

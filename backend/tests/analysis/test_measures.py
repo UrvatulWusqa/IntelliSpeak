@@ -5,7 +5,7 @@ import pytest
 
 from analysis import fillers, hesitations, pace
 from analysis.measure import measure, summary
-from analysis.transcript import Transcript, classify, segment_ranges
+from analysis.transcript import Transcript, classify, segment_ranges, sentence_ends, sentence_ranges
 from analysis.vad import SpeechMap
 
 SR = 16_000
@@ -132,6 +132,26 @@ def test_segments_split_on_punctuation_and_long_gaps():
     assert segment_ranges(words) == [(0, 2), (2, 3), (3, 4)]
 
 
+def test_sentences_split_only_on_punctuation():
+    words = toks("one two. three +1.6 four five? six")
+    assert sentence_ranges(words) == [(0, 2), (2, 5), (5, 6)]
+    assert sentence_ends(words) == {1, 4}
+
+
+def test_openers_come_from_sentences_not_gap_split_segments():
+    # The 2 s silence splits a segment but not the sentence, so "and" is not an opener.
+    result = found("We start here +2.0 and carry on. We go next. We end.")
+    assert [o["w"] for o in result.openers] == ["we", "we", "we"]
+
+
+def test_a_long_pause_mid_sentence_is_not_a_boundary_pause():
+    words = toks("We start here +2.0 and carry on. +1.5 Next one.")
+    t = Transcript(model="turbo", model_version=None, language="en", duration_s=12.0, text="", words=words)
+    speech = SpeechMap(probs=np.zeros(0, np.float32), mask=np.zeros(0, bool))
+    pauses = measure(t, np.zeros(12 * SR, np.float32), speech)["events"]["pauses"]
+    assert [(round(p["d"], 2), p["boundary"]) for p in pauses] == [(2.05, False), (1.55, True)]
+
+
 # -- pace and pauses -----------------------------------------------------------------------
 
 def word(w, s, e, kind="word"):
@@ -143,7 +163,7 @@ TIMELINE = [word("a", 0.0, 0.4), word("b", 0.5, 0.9), word("c", 1.5, 1.9), word(
 
 
 def test_pauses_pace_articulation_and_continuity_on_a_known_timeline():
-    p = pace.measure(TIMELINE, segment_ends={3}, filler_tokens={5})
+    p = pace.measure(TIMELINE, sentence_ends={3}, filler_tokens={5})
     assert p.speaking_span_s == 6.8
     assert p.content_words == 6
     assert p.avg_wpm == round(6 / 6.8 * 60)

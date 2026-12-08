@@ -81,8 +81,8 @@ def reading(avg_wpm: int | None, segments: list[dict[str, Any]], fastest: int | 
     return f"Your pace varied from about {low} to {segments[fastest]['wpm']} wpm; the fastest section was near the {where}."
 
 
-def measure(words: list[dict[str, Any]], segment_ends: set[int], filler_tokens: frozenset[int] | set[int]) -> Pace:
-    """``segment_ends``: indices of tokens that end a segment (boundary pauses)."""
+def measure(words: list[dict[str, Any]], sentence_ends: set[int], filler_tokens: frozenset[int] | set[int]) -> Pace:
+    """``sentence_ends``: indices of tokens ending with . ? or ! (a pause after one is a boundary pause)."""
     if not words:
         return Pace(0.0, 0, None, None, None, reading=reading(None, [], None, None))
     start, end = words[0]["s"], words[-1]["e"]
@@ -101,7 +101,7 @@ def measure(words: list[dict[str, Any]], segment_ends: set[int], filler_tokens: 
             articulation_gaps += gap
         if gap >= PAUSE_S:
             pauses.append({"s": words[i]["e"], "e": words[i + 1]["s"], "d": round(gap, 2),
-                           "boundary": i in segment_ends})
+                           "boundary": i in sentence_ends})
 
     if span <= 0:
         return Pace(0.0, len(content), None, None, None, pauses, round(longest, 2),

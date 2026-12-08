@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from analysis.transcript import segment_ranges, normalise
+from analysis.transcript import normalise, segment_ranges, sentence_ranges
 
 PAUSE_S = 0.3
 URDU_FILLERS = frozenset({"matlab", "yaani", "yani", "acha", "achha"})
@@ -175,8 +175,8 @@ def analyse(words: list[dict[str, Any]]) -> Disfluency:
     repeat_tokens = {i for r in repeats for i in r.pop("tokens")}
     false_starts = [{"w": normalise(w["w"]) + "-", "s": w["s"], "e": w["e"], "i": i}
                     for i, w in enumerate(words) if w["kind"] == "cutoff"]
-    openers = []
-    for a, b in t.ranges:
+    openers = []  # per sentence (punctuation only), for the repeated-opener rule
+    for a, b in sentence_ranges(words):
         first = next((i for i in range(a, b) if words[i]["kind"] == "word" and i not in filler_tokens
                       and t.keys[i]), None)
         if first is not None:

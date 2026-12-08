@@ -107,6 +107,18 @@ def segment_ranges(words: list[dict[str, Any]], gap_s: float = SEGMENT_GAP_S) ->
     return ranges
 
 
+def sentence_ranges(words: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    """Token index ranges ``[start, end)`` of the sentences: split only after
+    sentence punctuation (. ? !), never at silences. Openers and boundary pauses
+    use these, so a long mid-sentence pause stays mid-sentence."""
+    return segment_ranges(words, gap_s=float("inf"))
+
+
+def sentence_ends(words: list[dict[str, Any]]) -> set[int]:
+    """Indices of tokens that end with . ? or ! (a pause after one is a boundary pause)."""
+    return {i for i, w in enumerate(words) if ends_sentence(w["w"])}
+
+
 def build_segments(words: list[dict[str, Any]], gap_s: float = SEGMENT_GAP_S) -> list[dict[str, Any]]:
     return [{"s": words[a]["s"], "e": words[b - 1]["e"], "text": " ".join(w["w"] for w in words[a:b])}
             for a, b in segment_ranges(words, gap_s)]

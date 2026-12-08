@@ -300,7 +300,8 @@ Load with `soundfile`, then measure:
   - Other bracketed events (`[laughter]`, `[cough]`) are kept as events but are not words.
   - Words ending in a hyphen (`th-`) get `kind = cutoff`.
 - **Clean-up:** drop words that start after the end of the audio; collapse a phrase repeated 4 or more times in a row (a known Whisper loop) and log a warning.
-- **Segments:** split on the model's sentence punctuation (`.`, `?`, `!`), and also at any gap of 1.5 s or more.
+- **Sentences:** split only on the model's sentence punctuation (`.`, `?`, `!`). Boundary pauses (6.6), openers and the repeated-opener rule (6.11) use sentences, so a long pause in the middle of a sentence stays mid-sentence.
+- **Segments:** sentences, also split at any gap of 1.5 s or more; used for sentence-start fillers (6.5) and the stored transcript segments.
 - Store the transcript (4.3) before any metric is computed, so it survives a later failure.
 
 ### 6.5 Fillers, repeats and false starts
@@ -318,7 +319,7 @@ Tokens are matched in lower case without punctuation. Commas and segment boundar
 - **Totals:** definite + contextual, shown as "7 filler words (5 certain, 2 likely)". Also per minute of speaking span and per word.
 - **Repeats:** the same word twice in a row (fillers excluded; allowed doubles: "that that", "had had"), and a 2- or 3-word phrase repeated immediately ("I think I think"). Each counts once.
 - **False starts:** cutoff tokens.
-- **Openers:** the first non-filler word of each segment, used by the repeated-opener rule (6.11).
+- **Openers:** the first non-filler word of each sentence (6.4: punctuation only, not gap-split segments), used by the repeated-opener rule (6.11).
 
 ### 6.6 Pace, pauses and continuity
 
@@ -331,7 +332,7 @@ Tokens are matched in lower case without punctuation. Commas and segment boundar
 | Pauses | gaps between consecutive tokens (fillers included) of 0.5 s or more | Measured |
 | Long pauses | gaps over 2.0 s (as FR5.8) | Measured |
 | Longest pause | largest gap inside T | Measured |
-| Boundary vs mid-sentence | a pause is a boundary pause when the previous token ends a segment, else mid-sentence | Measured |
+| Boundary vs mid-sentence | a pause is a boundary pause only when the previous token ends with `.`, `?` or `!`; every other pause, however long, is mid-sentence | Measured |
 | Articulation rate | content words ÷ (T − sum of gaps ≥ 0.25 s) × 60 | Measured |
 | Speech continuity | (T − sum of pauses) ÷ T, as a percentage | Measured |
 
@@ -368,31 +369,33 @@ A perfectly even pace gives 100%; a CV of 0.12 gives 76%; a CV of 0.5 or more gi
 
 ### 6.10 Scoring
 
-`ramp(x, a, b)` rises linearly from 0 at a to 1 at b (falling when a > b), clamped to 0..1. All numbers below live in `scoring/speech_v1.yaml`, and the version string is stored with every result.
+`ramp(x, a, b)` rises linearly from 0 at a to 1 at b (falling when a > b), clamped to 0..1. All numbers below live in `scoring/speech_v1_1.yaml` (version `speech-v1.1`), and each result stores the version it was scored with, so older reports keep their `speech-v1` scores.
 
 | Subscore | Formula | Weight |
 | --- | --- | --- |
 | Pace | 0.75 × band + 0.25 × consistency. Band = 100 between 120 and 160 wpm, falling linearly to 0 at 80 and at 210 wpm. Consistency = 100 × ramp(pace consistency %, 40, 70) | 30% |
-| Fluency | e = definite fillers/min + 0.5 × (contextual fillers + repeats + false starts + hesitations)/min. Fluency = 100 × ramp(e, 8, 1): full marks at 1 or fewer per minute, 0 at 8 or more | 35% |
+| Fluency | e = definite fillers/min + 0.5 × (contextual fillers + repeats + false starts + hesitations)/min. Fluency = 100 × ramp(e, 6, 0.5): full marks at 0.5 or fewer per minute, 0 at 6 or more | 35% |
 | Pausing | 100 − 50 × ramp(long mid-sentence pauses/min, 0.3, 1.5) − 30 × (1 − ramp(boundary pauses/min, 0.5, 2)) − 20 if continuity > 95%; clamped to 0..100 | 15% |
 | Vocal variety | 80 × ramp(pitch range in semitones, 2, 6) + 20 × ramp(loudness variation in dB, 4, 10) | 20% |
 
 Speech score = round(0.30 × pace + 0.35 × fluency + 0.15 × pausing + 0.20 × vocal variety). With low confidence, the score is still shown, with a note that audio quality may have affected it. The thresholds are starting values; the accuracy study (10.2) adjusts them and bumps the version to `speech-v2`.
 
+**speech-v1.1 changes from speech-v1:** boundary pauses and openers use punctuation sentences (6.4, 6.6); the fluency ramp is 6 → 0.5 events a minute (was 8 → 1); "Slow down in faster sections" joins the recommendations, and a talk with a severity 2+ observation always gets at least one recommendation (6.12); observation quotes read You said “…” (6.11).
+
 ### 6.11 Observations
 
-Each observation is `{t, t_end, type, severity 1 to 3, positive, text, metric}`. Texts are templates filled from the data.
+Each observation is `{t, t_end, type, severity 1 to 3, positive, text, metric}`. Texts are templates filled from the data. Words quoted from the talk are introduced with “You said”, so they read as the speaker's words rather than ours.
 
 | Type | Rule | Example text | Severity |
 | --- | --- | --- | --- |
-| strong\_pause (positive) | Boundary pause of 1.2 to 3.0 s | Strong pause before “Our second priority is…” (the next segment's first words) | 1 |
+| strong\_pause (positive) | Boundary pause (6.6) of 1.2 to 3.0 s | Strong pause before you said “Our second priority is…” (the next sentence's first words) | 1 |
 | hesitation\_pause | Mid-sentence pause over 2.0 s | 2.6-second pause in the middle of a sentence | 2 |
 | fast\_section | Segment pace above max(170, average × 1.2) | Pace rose to about 172 wpm during this part | 2 |
 | slow\_section | Segment pace below min(100, average × 0.8) | Pace dropped to about 92 wpm here | 1 |
-| filler\_cluster | 3 or more fillers in any 30 s window (severity 3 at 5 or more) | 4 filler words in 30 seconds (“um” ×3, “like”) | 2 or 3 |
-| repeated\_opener | The same opener on 3 or more segments in a row | “So” started three sentences in a row | 2 |
+| filler\_cluster | 3 or more fillers in any 30 s window (severity 3 at 5 or more) | 4 filler words in 30 seconds. You said “um” ×3, “like” | 2 or 3 |
+| repeated\_opener | The same opener on 3 or more sentences in a row (6.4: punctuation sentences) | You said “So” to start three sentences in a row | 2 |
 | monotone\_stretch | A 45 s window with pitch range under 2 semitones | Your voice stayed flat for about 45 seconds | 2 |
-| repetition | 2 or more repeats or false starts within 15 s | Several restarts here (“we we”, “th-”) | 1 |
+| repetition | 2 or more repeats or false starts within 15 s | Several restarts here. You said “we we”, “th-” | 1 |
 | quiet\_section | A 20 s window 10 dB or more below the talk's median loudness | Your voice got much quieter here | 1 |
 
 **Choosing which to show:** merge overlapping observations of the same type; rank by severity, then size of the effect; keep at least one positive observation if any exist; take the top 8; sort by time.
@@ -409,13 +412,14 @@ Each observation is `{t, t_end, type, severity 1 to 3, positive, text, metric}`.
 | Average pace below 120 | Pick up the pace | steady\_pace |
 | Pace consistency below 60% | Keep an even pace | steady\_pace |
 | Last segment is the fastest | Slow your close | steady\_pace |
+| A pace-chart segment (10+ words) above max(170, average × 1.2), as fast\_section | Slow down in faster sections | steady\_pace |
 | Fluency below 70 | Replace filler words | filler\_words |
 | repeated\_opener observed | Vary how you start sentences | filler\_words |
 | Boundary pauses below 1 a minute | Pause after key ideas | pausing |
 | Long mid-sentence pauses | Prepare your transitions | pausing |
 | Vocal variety below 60 | Vary your voice | vocal\_variety |
 
-Rank candidates by (100 − the subscore they belong to) × that subscore's weight, keep one per focus area, and take the top 3. Each has a short text (at most 15 words) used when concise cues is on, and a longer one (at most 35 words) otherwise. Each also lists 2 exercises from the catalogue for that focus area at the user's level, with a link to the Exercises page.
+Rank candidates by (100 − the subscore they belong to) × that subscore's weight, keep one per focus area (the first in the table's order wins within an area), and take the top 3. **Never none while a problem shows:** if no trigger fired but an observation of severity 2 or more exists, take one recommendation from the top such observation (by severity, then size of effect): fast\_section → Slow down in faster sections, filler\_cluster → Replace filler words, repeated\_opener → Vary how you start sentences, hesitation\_pause → Prepare your transitions, monotone\_stretch → Vary your voice. The report says "No changes to suggest" only when there is no such observation. Each has a short text (at most 15 words) used when concise cues is on, and a longer one (at most 35 words) otherwise. Each also lists 2 exercises from the catalogue for that focus area at the user's level, with a link to the Exercises page.
 
 **Strengths:** the two best subscores (70 or above) each get a one-line strength, saved in the result for Module 9's Overview tab.
 
@@ -426,7 +430,7 @@ Saved in `analysis_results.result`. Module 8 reads `status`, `score`, `subscores
 ```json
 {
   "schema": "speech-result-1",
-  "scoring_version": "speech-v1",
+  "scoring_version": "speech-v1.1",
   "status": "ok",
   "unavailable_reason": null,
   "duration_s": 494.2,

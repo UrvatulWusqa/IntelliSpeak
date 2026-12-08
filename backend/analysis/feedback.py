@@ -1,11 +1,12 @@
 """Observations, summary, strengths and recommendations (spec 6.11 and 6.12).
 
 All text comes from templates filled with the measured values: no AI. The
-numbers (thresholds, counts) are in ``analysis/scoring/speech_v1.yaml``.
+numbers (thresholds, counts) are in ``analysis/scoring/speech_v1_1.yaml``.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -83,7 +84,7 @@ def find_observations(measures: dict[str, Any], voice: dict[str, Any] | None, wo
     for p in ev["pauses"]:
         if p["boundary"] and lo <= p["d"] <= hi:
             quote = _next_words(words, p["e"])
-            text = f"Strong pause before “{quote}”" if quote else f"Strong {p['d']:.1f}-second pause between ideas"
+            text = f"Strong pause before you said “{quote}”" if quote else f"Strong {p['d']:.1f}-second pause between ideas"
             found.append(_obs(p["s"], p["e"], "strong_pause", 1, True, text, "pauses", (p["d"] - lo) / (hi - lo)))
         elif not p["boundary"] and p["d"] > c["hesitation_pause_s"]:
             found.append(_obs(p["s"], p["e"], "hesitation_pause", 2, False,
@@ -113,7 +114,7 @@ def find_observations(measures: dict[str, Any], voice: dict[str, Any] | None, wo
         seconds = window if span <= window else round(span)
         found.append(_obs(items[0]["s"], items[-1]["e"], "filler_cluster",
                           3 if n >= c["filler_cluster_high"] else 2, False,
-                          f"{n} filler words in {seconds} seconds ({listed})", "fillers_total",
+                          f"{n} filler words in {seconds} seconds. You said {listed}", "fillers_total",
                           n / c["filler_cluster_high"]))
 
     openers = measures["openers"]
@@ -125,14 +126,14 @@ def find_observations(measures: dict[str, Any], voice: dict[str, Any] | None, wo
         run = j - i + 1
         if run >= c["repeated_opener"]:
             found.append(_obs(openers[i]["s"], openers[j]["s"], "repeated_opener", 2, False,
-                              f"“{_display(openers[i]['w'])}” started {_count(run)} sentences in a row",
+                              f"You said “{_display(openers[i]['w'])}” to start {_count(run)} sentences in a row",
                               "openers", run / 5))
         i = j + 1
 
     restarts = [(r["s"], f"{r['w']} {r['w']}") for r in ev["repeats"]] + [(f["s"], f["w"]) for f in ev["false_starts"]]
     for group in _clusters(restarts, c["repetition_window_s"], c["repetition_count"]):
         examples = ", ".join(f"“{text}”" for _, text in group[:3])
-        found.append(_obs(group[0][0], group[-1][0], "repetition", 1, False, f"Several restarts here ({examples})",
+        found.append(_obs(group[0][0], group[-1][0], "repetition", 1, False, f"Several restarts here. You said {examples}",
                           "repeats", len(group) / 4))
 
     windows = (voice or {}).get("windows", {})
@@ -254,71 +255,128 @@ def exercises_for(key: str, area: str, ctx: Context, cfg: dict[str, Any]) -> lis
     return chosen[:2]
 
 
+def _fast_sections(measures: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Pace-chart segments above max(170, average x 1.2), as in the fast_section observation."""
+    c = cfg["observations"]
+    avg = measures["metrics"]["avg_wpm"]["value"]
+    if not avg:
+        return []
+    fast = max(c["fast_wpm"], avg * c["fast_ratio"])
+    return [x for x in measures["pace_segments"] if x["words"] >= c["section_min_words"] and x["wpm"] > fast]
+
+
+def _opener_word(found: list[dict[str, Any]]) -> str | None:
+    opener = next((o for o in found if o["type"] == "repeated_opener"), None)
+    match = re.search(r"“([^”]+)”", opener["text"]) if opener else None
+    return match.group(1) if match else None
+
+
+def _texts(key: str, measures: dict[str, Any], r: Rates, found: list[dict[str, Any]],
+           cfg: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    """(key, area, title, short text, long text) for one recommendation."""
+    m = measures["metrics"]
+    wpm, pc = m["avg_wpm"]["value"], m["pace_consistency"]["value"]
+    if key == "slow_pace":
+        return (key, "steady_pace", "Slow your pace", "Aim for 130 to 150 wpm, and pause at each full stop.",
+                f"You averaged {wpm} wpm, which is fast for listeners. Aim for 130 to 150: pause at full "
+                "stops and slow down for numbers, names and key points.")
+    if key == "raise_pace":
+        return (key, "steady_pace", "Pick up the pace", "Aim for 130 to 150 wpm by rehearsing until the words flow.",
+                f"You averaged {wpm} wpm, which can feel slow. Aim for 130 to 150 by rehearsing until the "
+                "wording flows, and keep longer pauses for the ends of ideas.")
+    if key == "even_pace":
+        return (key, "steady_pace", "Keep an even pace", "Hold one comfortable pace; don’t rush the parts you know best.",
+                f"Your pace consistency was {pc}%, so some parts were much faster than others. Rehearse the "
+                "faster parts at the speed of the rest, and mark pauses in your notes.")
+    if key == "slow_close":
+        return (key, "steady_pace", "Slow your close", "Slow down for your final points; listeners remember them most.",
+                "Your last section was your fastest. Rehearse the ending at your normal pace and finish with "
+                "a pause, so your conclusion lands instead of feeling rushed.")
+    if key == "slow_sections":
+        sections = _fast_sections(measures, cfg)
+        top = max((x["wpm"] for x in sections), default=None)
+        part = "One part of your talk" if len(sections) <= 1 else f"{_count(len(sections)).capitalize()} parts of your talk"
+        reached = f"reached about {top} wpm" if top else "ran much faster than the rest"
+        return (key, "steady_pace", "Slow down in faster sections",
+                "Slow down where you speed up; pause before each new point.",
+                f"{part} {reached}, against your average of {wpm}. Rehearse those parts at your normal pace, "
+                "and pause before moving on.")
+    if key == "replace_fillers":
+        total, per_min = m["fillers_total"]["value"], m["fillers_total"]["per_min"] or 0
+        return (key, "filler_words", "Replace filler words", "Pause silently where you would say “um” or “like”.",
+                f"You used {total} filler words, about {per_min:.1f} a minute. When you feel one coming, "
+                "close your mouth and pause instead; a short silence sounds more confident.")
+    if key == "vary_openers":
+        word = _opener_word(found) or "So"
+        return (key, "filler_words", "Vary how you start sentences",
+                f"Start fewer sentences with “{word}”; begin with the point itself.",
+                f"Several sentences in a row started with “{word}”. Try starting with the point itself, or "
+                "with a short pause, so each sentence sounds deliberate.")
+    if key == "pause_after_ideas":
+        return (key, "pausing", "Pause after key ideas", "Pause for a second after each key point.",
+                f"You paused between ideas about {r.boundary_pm:.1f} times a minute. A one-second pause after "
+                "each key point gives listeners time to take it in and makes you sound in control.")
+    if key == "prepare_transitions":
+        n = sum(1 for p in measures["events"]["pauses"] if not p["boundary"] and p["d"] > LONG_PAUSE_S)
+        many = "pause" if n == 1 else "pauses"
+        return (key, "pausing", "Prepare your transitions",
+                "Plan how you move between points to avoid long mid-sentence pauses.",
+                f"{n} long {many} fell in the middle of sentences, often a sign of searching for words. "
+                "Rehearse the link from each point to the next until it comes easily.")
+    if key == "vary_voice":
+        moved = f"within about {r.pitch_st:.1f} semitones" if r.pitch_st is not None else "only a little"
+        return (key, "vocal_variety", "Vary your voice", "Stress key words and let your pitch rise and fall.",
+                f"Your pitch moved {moved}, which can sound flat. Stress the key word in each sentence, and "
+                "change your volume and pitch between sections.")
+    raise KeyError(key)
+
+
 def _candidates(measures: dict[str, Any], subs: dict[str, int | None], r: Rates, found: list[dict[str, Any]],
                 cfg: dict[str, Any]) -> list[tuple[str, str, str, str, str]]:
-    """(key, area, title, short text, long text) for every trigger that fired, in the spec's order."""
+    """Every trigger that fired, in the spec's order (the first of an area wins)."""
     rec = cfg["recommendations"]
     m = measures["metrics"]
     wpm, pc = m["avg_wpm"]["value"], m["pace_consistency"]["value"]
     segments = measures["pace_segments"]
-    out = []
-    if wpm is not None and wpm > rec["fast_wpm"]:
-        out.append(("slow_pace", "steady_pace", "Slow your pace",
-                    "Aim for 130 to 150 wpm, and pause at each full stop.",
-                    f"You averaged {wpm} wpm, which is fast for listeners. Aim for 130 to 150: pause at full "
-                    "stops and slow down for numbers, names and key points."))
-    if wpm is not None and wpm < rec["slow_wpm"]:
-        out.append(("raise_pace", "steady_pace", "Pick up the pace",
-                    "Aim for 130 to 150 wpm by rehearsing until the words flow.",
-                    f"You averaged {wpm} wpm, which can feel slow. Aim for 130 to 150 by rehearsing until the "
-                    "wording flows, and keep longer pauses for the ends of ideas."))
-    if pc is not None and pc < rec["consistency_below"]:
-        out.append(("even_pace", "steady_pace", "Keep an even pace",
-                    "Hold one comfortable pace; don’t rush the parts you know best.",
-                    f"Your pace consistency was {pc}%, so some parts were much faster than others. Rehearse the "
-                    "faster parts at the speed of the rest, and mark pauses in your notes."))
     fastest = measures.get("pace_fastest_segment")
-    if pc is not None and fastest is not None and len(segments) >= 3 and fastest == len(segments) - 1:
-        out.append(("slow_close", "steady_pace", "Slow your close",
-                    "Slow down for your final points; listeners remember them most.",
-                    "Your last section was your fastest. Rehearse the ending at your normal pace and finish with "
-                    "a pause, so your conclusion lands instead of feeling rushed."))
-    if subs.get("fluency") is not None and subs["fluency"] < rec["fluency_below"]:
-        total, per_min = m["fillers_total"]["value"], m["fillers_total"]["per_min"] or 0
-        out.append(("replace_fillers", "filler_words", "Replace filler words",
-                    "Pause silently where you would say “um” or “like”.",
-                    f"You used {total} filler words, about {per_min:.1f} a minute. When you feel one coming, "
-                    "close your mouth and pause instead; a short silence sounds more confident."))
-    opener = next((o for o in found if o["type"] == "repeated_opener"), None)
-    if opener:
-        word = opener["text"].split("”")[0].lstrip("“")
-        out.append(("vary_openers", "filler_words", "Vary how you start sentences",
-                    f"Start fewer sentences with “{word}”; begin with the point itself.",
-                    f"Several sentences in a row started with “{word}”. Try starting with the point itself, or "
-                    "with a short pause, so each sentence sounds deliberate."))
-    if r.minutes > 0 and r.boundary_pm < rec["boundary_per_min_below"]:
-        out.append(("pause_after_ideas", "pausing", "Pause after key ideas",
-                    "Pause for a second after each key point.",
-                    f"You paused between ideas about {r.boundary_pm:.1f} times a minute. A one-second pause after "
-                    "each key point gives listeners time to take it in and makes you sound in control."))
-    if r.minutes > 0 and r.long_mid_pm >= rec["long_mid_per_min"]:
-        n = sum(1 for p in measures["events"]["pauses"] if not p["boundary"] and p["d"] > LONG_PAUSE_S)
-        out.append(("prepare_transitions", "pausing", "Prepare your transitions",
-                    "Plan how you move between points to avoid long mid-sentence pauses.",
-                    f"{n} long {'pause' if n == 1 else 'pauses'} fell in the middle of sentences, often a sign of "
-                    "searching for words. Rehearse the link from each point to the next until it comes easily."))
-    if subs.get("vocal_variety") is not None and subs["vocal_variety"] < rec["vocal_variety_below"]:
-        st = r.pitch_st
-        out.append(("vary_voice", "vocal_variety", "Vary your voice",
-                    "Stress key words and let your pitch rise and fall.",
-                    f"Your pitch moved within about {st:.1f} semitones, which can sound flat. Stress the key word "
-                    "in each sentence, and change your volume and pitch between sections."))
-    return out
+    fired = [
+        ("slow_pace", wpm is not None and wpm > rec["fast_wpm"]),
+        ("raise_pace", wpm is not None and wpm < rec["slow_wpm"]),
+        ("even_pace", pc is not None and pc < rec["consistency_below"]),
+        ("slow_close", pc is not None and fastest is not None and len(segments) >= 3 and fastest == len(segments) - 1),
+        ("slow_sections", bool(_fast_sections(measures, cfg))),
+        ("replace_fillers", subs.get("fluency") is not None and subs["fluency"] < rec["fluency_below"]),
+        ("vary_openers", _opener_word(found) is not None),
+        ("pause_after_ideas", r.minutes > 0 and r.boundary_pm < rec["boundary_per_min_below"]),
+        ("prepare_transitions", r.minutes > 0 and r.long_mid_pm >= rec["long_mid_per_min"]),
+        ("vary_voice", subs.get("vocal_variety") is not None and subs["vocal_variety"] < rec["vocal_variety_below"]),
+    ]
+    return [_texts(key, measures, r, found, cfg) for key, ok in fired if ok]
+
+
+# The recommendation an observation points to, for the fallback below.
+OBSERVATION_RECOMMENDATION = {
+    "fast_section": "slow_sections", "slow_section": "raise_pace", "filler_cluster": "replace_fillers",
+    "repeated_opener": "vary_openers", "hesitation_pause": "prepare_transitions", "monotone_stretch": "vary_voice",
+    "repetition": "replace_fillers",
+}
+
+
+def _from_observation(measures: dict[str, Any], r: Rates, found: list[dict[str, Any]],
+                      cfg: dict[str, Any]) -> list[tuple[str, str, str, str, str]]:
+    """One recommendation from the top observation of severity 2 or more, when no trigger fired."""
+    floor = cfg["recommendations"]["from_observation_severity"]
+    ranked = sorted((o for o in found if o["severity"] >= floor and not o["positive"]
+                     and o["type"] in OBSERVATION_RECOMMENDATION),
+                    key=lambda o: (-o["severity"], -o.get("_effect", 0), o["t"]))
+    return [_texts(OBSERVATION_RECOMMENDATION[ranked[0]["type"]], measures, r, found, cfg)] if ranked else []
 
 
 def recommendations(measures: dict[str, Any], subs: dict[str, int | None], r: Rates, found: list[dict[str, Any]],
                     ctx: Context | None = None, cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Ranked by (100 - the area's subscore) x its weight; one per focus area; the top 3."""
+    """Ranked by (100 - the area's subscore) x its weight; one per focus area; the top 3. With none,
+    the top observation of severity 2 or more still gives one, so a talk with a clear
+    problem never reads "no changes to suggest"."""
     cfg = cfg or load_config()
     ctx = ctx or Context()
     weights = cfg["weights"]
@@ -328,7 +386,9 @@ def recommendations(measures: dict[str, Any], subs: dict[str, int | None], r: Ra
         if sub is None or cand[1] in ranked:
             continue
         ranked[cand[1]] = ((100 - sub) * weights[AREA_SUBSCORE[cand[1]]], cand)
-    top = sorted(ranked.values(), key=lambda x: -x[0])[:cfg["recommendations"]["count"]]
+    top = [cand for _, cand in sorted(ranked.values(), key=lambda x: -x[0])[:cfg["recommendations"]["count"]]]
+    if not top:
+        top = _from_observation(measures, r, found, cfg)
     return [{"title": title, "text": short if ctx.concise_cues else long, "text_short": short, "text_long": long,
              "area": area, "trigger": key, "exercises": exercises_for(key, area, ctx, cfg)}
-            for _, (key, area, title, short, long) in top]
+            for key, area, title, short, long in top]

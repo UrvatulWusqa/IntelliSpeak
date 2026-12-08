@@ -256,6 +256,23 @@ for (const size of [{ name: '1366', width: 1366, height: 900 }, { name: '390', w
   const f = await facts(page);
   check(!f.sideScroll && !f.clipped.length, `${size.name}: no sideways scroll or clipping ${f.clipped.join(' ')}`);
   await page.screenshot({ path: `${OUT}report-${size.name}.png`, fullPage: true });
+  if (size.mobile) {
+    const tabView = () => page.evaluate(() => {
+      const list = document.querySelector('.report-tabs');
+      const tab = list.querySelector('[aria-selected="true"]');
+      const l = list.getBoundingClientRect();
+      const t = tab.getBoundingClientRect();
+      return { inView: t.left >= l.left - 1 && t.right <= l.right + 1, wrap: document.querySelector('.report-tabs-wrap').className };
+    });
+    let v = await tabView();
+    check(v.inView && v.wrap.includes('fade-right'), `390: tabs fade on the right with the active tab in view (${v.wrap})`);
+    await page.getByRole('tab', { name: 'Speech & Voice' }).focus();
+    await page.keyboard.press('End');
+    await page.waitForTimeout(600); // smooth scroll
+    v = await tabView();
+    check(v.inView && v.wrap.includes('fade-left') && !v.wrap.includes('fade-right'), `390: Content & Script scrolls into view (${v.wrap})`);
+    await page.screenshot({ path: `${OUT}report-390-tabs-end.png` });
+  }
   check(!errors.length, `${size.name}: no page errors ${errors.join('; ')}`);
   await context.close();
 }
@@ -334,9 +351,14 @@ for (const size of [{ name: '1366', width: 1366, height: 900 }, { name: '390', w
   push(db, { id: id(3), progress: 85, progress_label: 'Scoring' });
   check(await until(() => page.getByText('Scoring').isVisible()), 'processing: label updates live');
   check(await page.getByRole('progressbar', { name: 'Analysis progress' }).getAttribute('aria-valuenow') === '85', 'processing: progress updates live');
+  push(db, { id: id(3), progress: 95, progress_label: 'Saving results' });
+  check(await until(() => page.getByText('Saving results').isVisible()), 'processing: 95% shown');
+  // The finish arrives with no Realtime event: the page reads the row again after 3 s.
   db.results[id(3)] = { status: 'completed', score: 84, metrics: RESULT, error_message: null, scoring_version: 'speech-v1' };
-  push(db, { id: id(3), status: 'report_ready', progress: 100, progress_label: 'Report ready', overall_score: 84 });
-  check(await until(() => page.getByRole('heading', { name: 'Key metrics' }).isVisible()), 'processing: report appears when it finishes');
+  Object.assign(db.sessions.find((x) => x.id === id(3)), { status: 'report_ready', progress: 100, progress_label: 'Report ready', overall_score: 84 });
+  const stallStart = Date.now();
+  check(await until(() => page.getByRole('heading', { name: 'Key metrics' }).isVisible(), 8000),
+    `processing: a missed finish event is caught by the re-read (${((Date.now() - stallStart) / 1000).toFixed(1)} s)`);
   check((await page.locator('.report-header').innerText()).includes('Complete'), 'processing: pill becomes Complete');
   await context.close();
 }

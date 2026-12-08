@@ -14,7 +14,7 @@ import numpy as np
 
 from analysis import fillers as filler_rules
 from analysis import hesitations, pace
-from analysis.transcript import Transcript, segment_ranges
+from analysis.transcript import Transcript, sentence_ends
 from analysis.vad import SpeechMap
 
 MEASURED, ESTIMATED = "measured", "estimated"
@@ -36,8 +36,7 @@ def measure(transcript: Transcript, samples: np.ndarray, speech: SpeechMap,
             voicing: hesitations.Voicing | None = None) -> dict[str, Any]:
     words = transcript.words
     found = filler_rules.analyse(words)
-    segment_ends = {b - 1 for _, b in segment_ranges(words)}
-    p = pace.measure(words, segment_ends, found.filler_tokens)
+    p = pace.measure(words, sentence_ends(words), found.filler_tokens)
     hes = hesitations.find(samples, speech.regions(), words, found.filler_tokens, voicing)
 
     minutes = p.speaking_span_s / 60
