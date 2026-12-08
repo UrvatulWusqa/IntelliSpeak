@@ -7,3 +7,4 @@ soundfile==0.14.0
 av==19.0.2
 onnxruntime==1.32.0
 librosa==1.0.1
+PyYAML==6.0.4

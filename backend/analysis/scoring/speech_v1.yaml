@@ -1,0 +1,79 @@
+# Speech scoring, observations and recommendations (Module 4 spec 6.10 to 6.12).
+# Starting values: the accuracy study (10.2) adjusts them and publishes speech-v2.
+# ramp(x, a, b) rises from 0 at a to 1 at b (falls when a > b), clamped to 0..1.
+version: speech-v1
+
+weights: {pace: 0.30, fluency: 0.35, pausing: 0.15, vocal_variety: 0.20}
+
+pace:
+  band_full: [120, 160]        # 100 inside this wpm range
+  band_zero: [80, 210]         # falling linearly to 0 at these
+  band_share: 0.75
+  consistency_ramp: [40, 70]   # pace consistency % -> 0..1
+  consistency_share: 0.25
+
+fluency:
+  contextual_weight: 0.5       # likely fillers, repeats, false starts, hesitations count half
+  ramp: [8, 1]                 # events per minute: 0 at 8 or more, full marks at 1 or fewer
+
+pausing:
+  long_mid_ramp: [0.3, 1.5]    # long mid-sentence pauses per minute
+  long_mid_penalty: 50
+  boundary_ramp: [0.5, 2]      # boundary pauses per minute
+  boundary_penalty: 30
+  continuity_over: 95          # % of the span spent speaking
+  continuity_penalty: 20
+
+vocal_variety:
+  pitch_ramp: [2, 6]           # semitones
+  pitch_share: 80
+  loudness_ramp: [4, 10]       # dB
+  loudness_share: 20
+
+observations:
+  max_shown: 8
+  strong_pause_s: [1.2, 3.0]
+  hesitation_pause_s: 2.0
+  fast_wpm: 170
+  fast_ratio: 1.2
+  slow_wpm: 100
+  slow_ratio: 0.8
+  section_min_words: 10
+  filler_window_s: 30
+  filler_cluster: 3
+  filler_cluster_high: 5
+  repeated_opener: 3
+  monotone_st: 2
+  repetition_window_s: 15
+  repetition_count: 2
+  quiet_db: -10
+
+summary:
+  good: 80                     # a subscore at or above this reads as a strength
+  fair: 60
+
+strengths:
+  min_subscore: 70
+  count: 2
+
+recommendations:
+  count: 3
+  fast_wpm: 160
+  slow_wpm: 120
+  consistency_below: 60
+  fluency_below: 70
+  boundary_per_min_below: 1
+  long_mid_per_min: 0.3
+  vocal_variety_below: 60
+  # Exercises tried first for each recommendation (Module 2 catalogue ids); the
+  # rest of the focus area's catalogue at the user's level fills to 2.
+  exercises:
+    slow_pace: [pace-ladder, one-minute-word-count]
+    raise_pace: [one-minute-word-count, metronome-read]
+    even_pace: [metronome-read, mark-your-pauses]
+    slow_close: [trim-dont-rush, one-minute-word-count]
+    replace_fillers: [pause-instead-of-um, filler-free-minute]
+    vary_openers: [start-without-so, slow-first-sentence]
+    pause_after_ideas: [the-power-pause, pause-for-emphasis]
+    prepare_transitions: [breathe-at-full-stops, silent-slide-change]
+    vary_voice: [one-sentence-three-ways, stress-the-key-word]

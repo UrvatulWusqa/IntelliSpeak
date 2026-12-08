@@ -15,12 +15,12 @@ from typing import Any
 
 from analysis.jobs import AudioStore, JobClient, JobStoreError
 from analysis.pipeline import FINAL_ERRORS, SAVE, PipelineError, run_pipeline, unavailable_result
+from analysis.score import load_config
 from analysis.transcribe import Transcriber
 from analysis.vad import SileroVad
 
 log = logging.getLogger("analysis.runner")
 HEARTBEAT_S = 15.0
-SPEECH_SCORING_VERSION = "speech-1"
 
 
 class RunCancelled(Exception):
@@ -87,7 +87,8 @@ def process(run: dict[str, Any], *, jobs: JobClient, store: AudioStore, transcri
             wav = store.download(session["audio_key"])
             metrics["download"] = round((time.perf_counter() - download) * 1000)
 
-            outcome = run_pipeline(wav, transcriber, progress, vad=vad)
+            context = jobs.coaching_context(user_id)
+            outcome = run_pipeline(wav, transcriber, progress, vad=vad, context=context)
             metrics.update(outcome.metrics_ms)
 
             progress(SAVE.progress, SAVE.label)
@@ -96,7 +97,7 @@ def process(run: dict[str, Any], *, jobs: JobClient, store: AudioStore, transcri
             if outcome.result is not None:
                 jobs.save_result({"session_id": session_id, "user_id": user_id, "module": "speech",
                                   "status": "completed", "score": outcome.result.get("score"),
-                                  "metrics": outcome.result, "scoring_version": SPEECH_SCORING_VERSION,
+                                  "metrics": outcome.result, "scoring_version": outcome.result["scoring_version"],
                                   "error_message": None})
             metrics["save"] = round((time.perf_counter() - save) * 1000)
             metrics["run_total"] = round((time.perf_counter() - started) * 1000)
@@ -127,7 +128,7 @@ def _save_unavailable(jobs: JobClient, run_id: str, session_id: str, user_id: st
     try:
         jobs.save_result({"session_id": session_id, "user_id": user_id, "module": "speech", "status": "failed",
                           "score": None, "metrics": unavailable_result(exc.code, exc.quality),
-                          "scoring_version": SPEECH_SCORING_VERSION, "error_message": exc.code})
+                          "scoring_version": load_config()["version"], "error_message": exc.code})
     except JobStoreError as store_exc:
         log.error("unavailable result not saved run=%s error=%s", run_id, store_exc)
 

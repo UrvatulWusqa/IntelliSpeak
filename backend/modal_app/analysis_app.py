@@ -53,6 +53,9 @@ BOOTED = time.time()
 
 _BUILD_FILES = modal.FilePatternMatcher(
     "analysis/requirements.txt", "analysis/requirements-late.txt", "analysis/dev/fetch_models.py")
+# The code sent with each run: Python files and the scoring settings, never the
+# saved transcripts (real speech) or the local models under analysis/dev.
+_CODE_FILES = modal.FilePatternMatcher("**/*.py", "**/scoring/*.yaml")
 
 
 def pipeline_image(models: str) -> modal.Image:
@@ -61,7 +64,7 @@ def pipeline_image(models: str) -> modal.Image:
             BACKEND / "analysis" / "Dockerfile", context_dir=BACKEND, ignore=~_BUILD_FILES,
             build_args={"CRISPER_MODELS": models, "CRISPER_BACKEND": "ct2"})
         .env({"CRISPER_MODEL": models.split()[0], "ANALYSIS_DEVICE": "cuda"})
-        .add_local_python_source("analysis")
+        .add_local_python_source("analysis", ignore=~_CODE_FILES)
     )
 
 
@@ -113,6 +116,7 @@ def transcribe_file(wav: bytes) -> dict:
     from analysis.hesitations import warm_up
     from analysis.measure import summary
     from analysis.pipeline import run_pipeline
+    from analysis.dev.replay import score_summary
     from analysis.voice import summary as voice_summary
     from analysis.transcribe import Transcriber
 
@@ -122,7 +126,8 @@ def transcribe_file(wav: bytes) -> dict:
     return {"transcript": outcome.transcript.to_dict(), "metrics_ms": outcome.metrics_ms,
             "quality": outcome.quality.to_dict(), "skipped": outcome.skipped_steps,
             "measures": summary(outcome.measures) if outcome.measures else None,
-            "voice": voice_summary(outcome.voice) if outcome.voice else None}
+            "voice": voice_summary(outcome.voice) if outcome.voice else None,
+            "score": score_summary(outcome.result) if outcome.result else None}
 
 
 @app.local_entrypoint()
@@ -137,7 +142,7 @@ def analyze_file(path: str, save_transcript: bool = False):
     print(json.dumps({"file": wav.name, "model": transcript.model, "wall_s": round(time.perf_counter() - started, 1),
                       "metrics_ms": out["metrics_ms"], "quality": out["quality"], "steps_not_built": out["skipped"],
                       "summary": transcript.summary(), "measures": out.get("measures"),
-                      "voice": out.get("voice")}, indent=2))
+                      "voice": out.get("voice"), "score": out.get("score")}, indent=2))
     if save_transcript:
         print("saved", transcript.save(TRANSCRIPTS / f"{wav.stem}.json"))
 

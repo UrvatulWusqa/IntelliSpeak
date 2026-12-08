@@ -288,8 +288,9 @@ python -m modal serve  --env dev modal_app/analysis_app.py     # reloads on code
 python -m modal run    --env dev modal_app/analysis_app.py::analyze_file --path samples/talk.wav --save-transcript
 python -m modal run    --env dev modal_app/analysis_app.py::benchmark   # spec 10.3, writes docs/module-4/benchmark-results.md
 python -m modal run    --env dev modal_app/analysis_app.py::pad_check   # leading-silence test, docs/module-4/padding-test.md
-python -m analysis.dev.replay talk                             # CPU only: quality check, transcript summary, speech and voice measures
-python -m analysis.dev.replay talk --events                    # plus timestamped fillers, repeats, pauses (local only)
+python -m analysis.dev.replay talk                             # CPU only: quality check, measures, voice, score and feedback
+python -m analysis.dev.replay talk --events                    # plus timestamped events and observation texts (local only)
+python -m analysis.dev.replay talk --level advanced --full     # recommendations for another level, long texts
 ```
 
 Modal's free credit is small, so use 1- to 2-minute clips, save transcripts once and work on the
@@ -303,12 +304,16 @@ What a run does (spec 6.1): download the WAV, the quality check (speech share an
 clipping, noise), transcription, then the speech measures (spec 6.5 to 6.7, 6.9: fillers split into
 certain and likely, repeats, false starts, pauses, pace, the pace chart, pace consistency and possible
 hesitations), then pitch and loudness (6.8: pitch variation in Hz, pitch range in semitones, loudness
-variation in dB, and the windows the observations use). A recording with no speech (`no_speech`) or too quiet to use
+variation in dB, and the windows the observations use), then the score and feedback (6.10 to 6.12:
+four subscores and the score, observations, a two-sentence summary, strengths and up to three
+recommendations with exercises at the user's level). The run saves the speech result (6.13) in
+`analysis_results.metrics`, and the session's overall score is the speech score until Module 8.
+Every scoring number is in `analysis/scoring/speech_v1.yaml`; change it there and bump the version.
+A recording with no speech (`no_speech`) or too quiet to use
 (`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
 the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
 kept for the report (from Phase 6). Transcription progress moves from 20% to 58% on an estimate,
-because the model has no progress callback. The measures are kept with the run's outcome and saved in
-the speech result from Phase 6. The first pYIN call (hesitations, pitch) compiles for about 30 s on a
+because the model has no progress callback. The first pYIN call (hesitations, pitch) compiles for about 30 s on a
 new laptop install; numba caches it after that, and the image caches it at build time. Pitch tracking
 runs only over speech and takes about 3% of the audio's length on Modal's CPU.
 

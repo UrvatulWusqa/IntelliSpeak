@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from analysis.config import AnalysisSettings
+from analysis.feedback import AREA_SUBSCORE, Context
 
 
 class JobStoreError(RuntimeError):
@@ -92,6 +93,23 @@ class JobClient:
         if not rows:
             raise JobStoreError("session not found")
         return rows[0]
+
+    def coaching_context(self, user_id: str) -> Context:
+        """The user's level and concise-cues setting, and the exercise catalogue for
+        the speech focus areas (spec 6.12). Defaults when they can't be read: the
+        recommendations still work, only their exercises may not match the level."""
+        try:
+            profile = self._request("GET", "/rest/v1/profiles", params={
+                "id": f"eq.{user_id}", "select": "skill_level,concise_cues"}).json()
+            catalog = self._request("GET", "/rest/v1/exercise_catalog", params={
+                "focus_area": f"in.({','.join(AREA_SUBSCORE)})", "active": "is.true",
+                "select": "id,focus_area,skill_levels,sort_order", "order": "sort_order"}).json()
+        except (JobStoreError, ValueError):
+            return Context()
+        row = profile[0] if profile else {}
+        return Context(skill_level=row.get("skill_level") or "beginner",
+                       concise_cues=row.get("concise_cues") is not False,
+                       catalog=tuple(catalog) if catalog else None)
 
     def save_transcript(self, row: dict[str, Any]) -> None:
         self._request("POST", "/rest/v1/transcripts", params={"on_conflict": "session_id"}, json=row,

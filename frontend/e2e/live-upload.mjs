@@ -267,7 +267,7 @@ try {
   const runStarted = Date.now();
   let lastLabel = '';
   for (let i = 0; i < 200; i += 1) {
-    [s] = await rest(`sessions?id=eq.${sessionId}&select=status,progress,progress_label,report_completed_at`);
+    [s] = await rest(`sessions?id=eq.${sessionId}&select=status,progress,progress_label,report_completed_at,overall_score`);
     if (s.progress_label !== lastLabel) {
       log(`   ${s.status} · ${s.progress}% · ${s.progress_label}`);
       lastLabel = s.progress_label;
@@ -300,7 +300,16 @@ try {
     check('voice' in (run?.metrics_ms || {}), `pitch and loudness ran (${run?.metrics_ms?.voice} ms)`);
     const fillers = (tr?.words || []).filter((w) => w.kind === 'filler').length;
     check(tr && tr.words.length > 0, `the transcript is saved (${tr?.model} ${tr?.model_version}: ${tr?.words.length} words, ${fillers} fillers, ${tr?.segments.length} segments, ${tr?.duration_s} s)`);
+    const r = res?.metrics || {};
+    const subs = r.subscores || {};
+    check(res?.status === 'completed' && r.schema === 'speech-result-1' && r.status === 'ok' && typeof res.score === 'number'
+      && res.score === r.score && Object.keys(subs).length === 4,
+    `the speech result is saved (score ${res?.score}, ${Object.entries(subs).map(([k, v]) => `${k} ${v}`).join(', ')}, ${r.scoring_version})`);
+    check((r.observations || []).length <= 8 && (r.recommendations || []).length <= 3 && typeof r.summary === 'string',
+      `feedback is saved (${r.observations?.length} observations, ${r.recommendations?.length} recommendations, ${r.strengths?.length} strengths)`);
     check(s.status === 'report_ready' && s.progress === 100 && Boolean(s.report_completed_at), `the session finished (${s.status}, ${s.progress}%) ${after}`);
+    if (s.overall_score === null) log('overall score not set: the 20261213000000 migration is not applied yet');
+    else check(Number(s.overall_score) === res?.score, `the overall score is the speech score (${s.overall_score})`);
     check(notes.some((n) => n.kind === 'report_ready' && n.link?.includes(sessionId)), `a report_ready notification was sent (${notes.map((n) => n.kind).join(', ')})`);
   }
   await context.close();

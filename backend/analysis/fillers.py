@@ -38,7 +38,7 @@ _TRAILING_QUOTES = "\"'”’)]"
 class Disfluency:
     fillers: list[dict[str, Any]] = field(default_factory=list)  # {w, s, e, i, n, certain, group}
     repeats: list[dict[str, Any]] = field(default_factory=list)  # {w, s, e, i, n}
-    false_starts: list[dict[str, Any]] = field(default_factory=list)  # {s, e, i}
+    false_starts: list[dict[str, Any]] = field(default_factory=list)  # {w, s, e, i}
     openers: list[dict[str, Any]] = field(default_factory=list)  # {w, s, i}
     filler_tokens: frozenset[int] = frozenset()  # token indices counted as fillers
     repeat_tokens: frozenset[int] = frozenset()  # token indices of the second copies
@@ -173,7 +173,8 @@ def analyse(words: list[dict[str, Any]]) -> Disfluency:
     filler_tokens = {i for f in fillers for i in range(f["i"], f["i"] + f["n"])}
     repeats = find_repeats(t, filler_tokens)
     repeat_tokens = {i for r in repeats for i in r.pop("tokens")}
-    false_starts = [{"s": w["s"], "e": w["e"], "i": i} for i, w in enumerate(words) if w["kind"] == "cutoff"]
+    false_starts = [{"w": normalise(w["w"]) + "-", "s": w["s"], "e": w["e"], "i": i}
+                    for i, w in enumerate(words) if w["kind"] == "cutoff"]
     openers = []
     for a, b in t.ranges:
         first = next((i for i in range(a, b) if words[i]["kind"] == "word" and i not in filler_tokens

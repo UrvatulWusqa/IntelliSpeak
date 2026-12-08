@@ -310,6 +310,53 @@ def test_one_done_module_makes_the_report_ready_with_one_notification(db):
     assert len(notifications(db, user)) == 1
 
 
+def save_result(db, session, user, module="speech", status="completed", score=72):
+    db.conn.execute("insert into public.analysis_results (session_id, user_id, module, status, score, metrics) "
+                    "values (%s, %s, %s, %s, %s, '{}')", (session, user, module, status, score))
+
+
+def overall(db, session):
+    value = db.one("select overall_score from public.sessions where id = %s", (session,))
+    return None if value is None else float(value)
+
+
+def test_the_overall_score_is_the_speech_score_until_module_8(db):
+    user = db.new_user()
+    session = upload_session(db, user)
+    run = new_run(db, session, user)
+    claim(db, run)
+    save_result(db, session, user, score=81)
+    assert end(db, run) == "done"
+    assert overall(db, session) == 81
+
+
+def test_an_overall_result_wins_over_the_speech_score(db):
+    user = db.new_user()
+    session = upload_session(db, user)
+    run = new_run(db, session, user)
+    claim(db, run)
+    save_result(db, session, user, score=81)
+    save_result(db, session, user, module="overall", score=77)
+    end(db, run)
+    assert overall(db, session) == 77
+
+
+def test_a_failed_or_unscored_session_has_no_overall_score(db):
+    user = db.new_user()
+    failed = upload_session(db, user)
+    run = new_run(db, failed, user)
+    claim(db, run)
+    save_result(db, failed, user, status="failed", score=None)
+    end(db, run, "failed", "no_speech", retryable=False)
+    assert session_state(db, failed)[0] == "failed" and overall(db, failed) is None
+
+    unscored = upload_session(db, user)
+    run = new_run(db, unscored, user)
+    claim(db, run)
+    end(db, run)
+    assert session_state(db, unscored)[0] == "report_ready" and overall(db, unscored) is None
+
+
 def test_a_retryable_failure_is_queued_again_once_then_fails(db):
     user = db.new_user()
     session = upload_session(db, user)

@@ -1,9 +1,8 @@
 """The speech pipeline's steps and progress (spec 6.1).
 
-Built so far: audio loading, the quality check (6.3), transcription (6.4), the
-speech measures (6.5 to 6.7, 6.9) and pitch and loudness (6.8). Scoring is
-listed with its progress value so the job flow is complete, and is skipped
-until Phase 6.
+Steps: audio loading, the quality check (6.3), transcription (6.4), the speech
+measures (6.5 to 6.7, 6.9), pitch and loudness (6.8), then scoring and feedback
+(6.10 to 6.12), which builds the speech result (6.13).
 """
 
 from __future__ import annotations
@@ -17,8 +16,10 @@ from typing import Any
 
 import numpy as np
 
+from analysis import result as speech_result
 from analysis import voice
 from analysis.audio import SAMPLE_RATE, AudioFormatError, load_wav
+from analysis.feedback import Context
 from analysis.hesitations import Voicing
 from analysis.measure import measure
 from analysis.quality import Quality, check_quality
@@ -43,7 +44,7 @@ STEPS = (
     Step("transcribe", 20, "Transcribing speech", True),     # 6.4 (20 to 60)
     Step("measure", 65, "Measuring pace and pauses", True),  # 6.5 to 6.7, 6.9
     Step("voice", 75, "Analysing your voice", True),         # 6.8
-    Step("score", 85, "Scoring", False),                     # 6.9 to 6.12, Phase 6
+    Step("score", 85, "Scoring", True),                      # 6.10 to 6.13
 )
 SAVE = Step("save", 95, "Saving results", True)
 WAITING = (5, "Waiting to start")
@@ -75,7 +76,7 @@ class PipelineResult:
     speech: SpeechMap
     measures: dict[str, Any] | None = None  # analysis.measure output (6.5 to 6.7, 6.9)
     voice: dict[str, Any] | None = None  # analysis.voice.as_measures output (6.8)
-    result: dict[str, Any] | None = None  # the speech-result-1 contract (6.13), from Phase 6
+    result: dict[str, Any] | None = None  # the speech-result-1 contract (6.13)
     metrics_ms: dict[str, int] = field(default_factory=dict)
     skipped_steps: list[str] = field(default_factory=list)
 
@@ -125,12 +126,13 @@ def _ms(started: float) -> int:
 
 def run_pipeline(wav: bytes, transcriber: Transcriber, progress: Progress, *,
                  vad: SileroVad | None = None, voicing: Voicing | None = None,
-                 ticker_interval_s: float = 2.0) -> PipelineResult:
-    """``voicing`` replaces pYIN in the hesitation check (tests)."""
+                 context: Context | None = None, ticker_interval_s: float = 2.0) -> PipelineResult:
+    """``context``: the user's level and settings for the recommendations.
+    ``voicing`` replaces pYIN in the hesitation check (tests)."""
     metrics: dict[str, int] = {}
     skipped: list[str] = []
     total = time.perf_counter()
-    state: dict[str, Any] = {"voicing": voicing}
+    state: dict[str, Any] = {"voicing": voicing, "context": context}
     try:
         _run_steps(wav, transcriber, progress, vad, ticker_interval_s, metrics, skipped, state)
     except PipelineError as exc:
@@ -138,8 +140,8 @@ def run_pipeline(wav: bytes, transcriber: Transcriber, progress: Progress, *,
         raise
     metrics["total"] = _ms(total)
     return PipelineResult(transcript=state["transcript"], quality=state["quality"], speech=state["speech"],
-                          measures=state.get("measures"), voice=state.get("voice"), metrics_ms=metrics,
-                          skipped_steps=skipped)
+                          measures=state.get("measures"), voice=state.get("voice"), result=state.get("result"),
+                          metrics_ms=metrics, skipped_steps=skipped)
 
 
 def _run_steps(wav: bytes, transcriber: Transcriber, progress: Progress, vad: SileroVad | None,
@@ -195,11 +197,17 @@ def _run_steps(wav: bytes, transcriber: Transcriber, progress: Progress, vad: Si
             log.info("voice pitch_hz=%s pitch_st=%s loudness_db=%s voiced_frames=%s",
                      v["metrics"]["pitch_variation"]["value"], v["metrics"]["pitch_range"]["value"],
                      v["metrics"]["loudness_variation"]["value"], v["voiced_frames"])
+        elif step.key == "score":
+            r = state["result"] = speech_result.build(state["transcript"], quality, state["measures"],
+                                                      state["voice"], state["context"])
+            log.info("score score=%s subscores=%s observations=%s recommendations=%s", r["score"],
+                     ",".join(f"{k}:{v}" for k, v in r["subscores"].items()), len(r["observations"]),
+                     len(r["recommendations"]))
         metrics[step.key] = _ms(started)
 
 
 def unavailable_result(code: str, quality: Quality | None) -> dict[str, Any]:
     """The speech result when speech can't be analysed (spec 6.13: only schema,
     status, unavailable_reason and quality are filled; score is null)."""
-    return {"schema": "speech-result-1", "status": "unavailable", "unavailable_reason": code,
+    return {"schema": speech_result.SCHEMA, "status": "unavailable", "unavailable_reason": code,
             "quality": quality.to_dict() if quality else None}

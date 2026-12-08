@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from analysis.feedback import Context
 from analysis.jobs import AudioStore, JobClient, JobStoreError, service_headers
 from analysis.pipeline import STEPS, run_pipeline
 from analysis.runner import run_claimed
@@ -76,6 +77,10 @@ class FakeJobs:
         self.calls.append(("progress", progress, label))
         return self.progress_ok
 
+    def coaching_context(self, user_id):
+        self.calls.append(("context", user_id))
+        return Context(skill_level="advanced", concise_cues=False)
+
     def session_media(self, session_id):
         return {"id": session_id, "user_id": "usr-1", "audio_key": "usr-1/ses-1/audio.wav", "media_status": "audio_ready"}
 
@@ -120,12 +125,16 @@ def test_a_run_reports_progress_saves_the_transcript_then_ends_done():
     assert run(jobs) == "done"
     progress = [c[1] for c in jobs.calls if c[0] == "progress"]
     assert progress == [10, 15, 20, 60, 65, 75, 85, 95]
-    assert jobs.kinds()[-2:] == ["transcript", "end"]
-    assert ("transcript", "ses-1", 2) in jobs.calls
+    assert jobs.kinds()[-3:] == ["transcript", "result", "end"]  # the transcript before the result (6.4)
+    assert ("transcript", "ses-1", 2) in jobs.calls and ("context", "usr-1") in jobs.calls
     end = jobs.calls[-1]
     assert end[:4] == ("end", "done", None, True)
-    assert {"download", "prepare", "quality", "transcribe", "model_load", "save", "total", "run_total"} <= set(end[4])
-    assert "result" not in jobs.kinds()  # no speech result until Phase 6
+    assert {"download", "prepare", "quality", "transcribe", "model_load", "measure", "voice", "score", "save",
+            "total", "run_total"} <= set(end[4])
+    row = jobs.results[-1]
+    assert (row["module"], row["status"], row["scoring_version"]) == ("speech", "completed", "speech-v1")
+    assert row["score"] == row["metrics"]["score"] and row["metrics"]["schema"] == "speech-result-1"
+    assert all(r["text"] == r["text_long"] for r in row["metrics"]["recommendations"])  # concise cues off
 
 
 def test_a_run_that_is_no_longer_queued_is_left_alone():
@@ -223,7 +232,9 @@ def test_the_pipeline_lists_every_spec_step_in_order():
     seen = []
     outcome = run_pipeline(wav(), FakeTranscriber(), lambda p, label: seen.append(p), vad=FakeVad())
     assert seen == [10, 15, 20, 60, 65, 75, 85]
-    assert outcome.skipped_steps == ["score"]
+    assert outcome.skipped_steps == []
+    assert outcome.result["status"] == "ok" and set(outcome.result["subscores"]) == {
+        "pace", "fluency", "pausing", "vocal_variety"}
     assert outcome.voice["metrics"]["pitch_range"]["label"] == "measured"
     assert outcome.measures["metrics"]["avg_wpm"]["label"] == "measured"
     assert outcome.quality.speech_s == pytest.approx(8.0, abs=0.05)
@@ -233,6 +244,29 @@ def test_the_pipeline_lists_every_spec_step_in_order():
 
 def client_with(handler):
     return JobClient("https://x.supabase.co/", "sb_secret_abc", httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_coaching_context_reads_the_level_settings_and_catalogue():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, dict(request.url.params)))
+        if request.url.path.endswith("/profiles"):
+            return httpx.Response(200, json=[{"skill_level": "intermediate", "concise_cues": False}])
+        return httpx.Response(200, json=[{"id": "the-power-pause", "focus_area": "pausing",
+                                          "skill_levels": ["beginner"], "sort_order": 2}])
+
+    ctx = client_with(handler).coaching_context("usr-1")
+    assert (ctx.skill_level, ctx.concise_cues, len(ctx.catalog)) == ("intermediate", False, 1)
+    assert seen[0] == ("/rest/v1/profiles", {"id": "eq.usr-1", "select": "skill_level,concise_cues"})
+    assert seen[1][1]["focus_area"] == "in.(steady_pace,filler_words,pausing,vocal_variety)"
+
+
+def test_coaching_context_falls_back_to_defaults():
+    ctx = client_with(lambda request: httpx.Response(500, json={"message": "down"})).coaching_context("usr-1")
+    assert ctx == Context()
+    empty = client_with(lambda request: httpx.Response(200, json=[])).coaching_context("usr-1")
+    assert (empty.skill_level, empty.concise_cues, empty.catalog) == ("beginner", True, None)
 
 
 def test_service_headers_match_the_backend():

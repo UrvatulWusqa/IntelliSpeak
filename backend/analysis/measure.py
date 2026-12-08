@@ -73,7 +73,7 @@ def measure(transcript: Transcript, samples: np.ndarray, speech: SpeechMap,
         "events": {
             "fillers": _public(found.fillers, "w", "s", "e", "certain", "group"),
             "repeats": _public(found.repeats, "w", "s", "e", "n"),
-            "false_starts": _public(found.false_starts, "s", "e"),
+            "false_starts": _public(found.false_starts, "w", "s", "e"),
             "pauses": p.pauses,
             "hesitations": hes,
         },
