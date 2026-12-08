@@ -85,7 +85,7 @@ def test_the_weighted_total_and_missing_subscores():
 
 
 def test_the_settings_file_has_the_version_and_weights_that_sum_to_one():
-    assert CFG["version"] == "speech-v1.1"
+    assert CFG["version"] == "speech-v1.2"
     assert sum(CFG["weights"].values()) == pytest.approx(1.0)
 
 
@@ -386,7 +386,7 @@ def test_the_result_follows_the_contract_and_feeds_module_2():
                 "quality", "metrics", "fillers_by_word", "pace_segments", "subscores", "score", "summary",
                 "strengths", "observations", "recommendations"):
         assert key in r, key
-    assert (r["schema"], r["status"], r["scoring_version"]) == ("speech-result-1", "ok", "speech-v1.1")
+    assert (r["schema"], r["status"], r["scoring_version"]) == ("speech-result-1", "ok", "speech-v1.2")
     assert r["subscores"]["vocal_variety"] is None and r["score"] is not None
     assert r["quality"]["confidence"] == "high"
     assert {"pitch_variation", "pitch_range", "loudness_variation"}.isdisjoint(r["metrics"])  # no voice given

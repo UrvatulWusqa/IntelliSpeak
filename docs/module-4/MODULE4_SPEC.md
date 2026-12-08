@@ -206,8 +206,8 @@ One row per session and module with: `module = 'speech'`, `score` (0 to 100, nul
 Added in Phase 8 (migration `20261215000000_module4_runner_ops.sql`), all service role only:
 
 - `analysis_claims (id, runner, run_id, claimed_at)`: one row per claim, written by `start_run` (used by both claim functions). The monthly cap (6.1) counts this month's `modal` rows with `analysis_usage_count(p_runner)`. Insert-only, with no foreign key: two runners claiming at once never wait on a shared counter row, and deleting a session can't lower the count. Every claim counts, retries included, because each one uses GPU time.
-- `watchdog_runs(p_stale_s, p_timeout_s) returns (run_id, action)`: the timeout and stale-heartbeat rules of 7.3 in one call; actions are `timed_out`, `requeued` or `failed`.
-- `redispatch_queued_runs(p_older_s, p_limit) returns setof uuid`: queued runs (media ready) unchanged for `p_older_s`; moves their `updated_at` on, so each is handed out at most once per period.
+- `watchdog_runs(p_environment, p_stale_s, p_timeout_s) returns (run_id, action)`: the timeout and stale-heartbeat rules of 7.3 in one call, for one environment's runs; actions are `timed_out`, `requeued` or `failed`.
+- `redispatch_queued_runs(p_environment, p_older_s, p_limit) returns setof uuid`: queued runs (media ready) unchanged for `p_older_s`; moves their `updated_at` on, so each is handed out at most once per period.
 - `release_run(p_id) returns boolean`: the local worker's Ctrl+C; a running run goes back to the queue without using up an attempt, and its session back to 5% "Waiting to start".
 
 Realtime is already on `sessions` from Module 1, which carries progress to the Dashboard and the upload page.
@@ -357,7 +357,9 @@ Each one is a possible hesitation, shown as "Possible hesitations: 3" labelled *
 
 ### 6.8 Pitch and loudness
 
-- **Pitch:** `librosa.pyin(y, fmin=65, fmax=400, sr=16000, frame_length=1024, hop_length=320)`, computed only inside speech regions to save time. Use frames with voiced probability above 0.5, then drop frames more than one octave from the median (pitch-tracking jumps).
+- **Pitch:** `librosa.pyin(y, fmin=65, fmax=600, sr=16000, frame_length=1024, hop_length=320)`, computed only inside speech regions to save time. Use frames with voiced probability above 0.5, then drop frames more than one octave from the median (pitch-tracking jumps). Fewer than 50 such frames (1 s) leaves pitch, and vocal variety, not measured.
+  - **Why 600 Hz (speech-v1.2):** with 400 Hz, a higher voice's rises were cut off. A real talk with a median of 272 Hz lost 10.8% of its voiced frames (all on smooth contours, entered by glides, so real rises, not octave errors), and its range read 7.1 instead of 9.4 semitones. On synthetic voices with a known contour, a 350 Hz voice read 4.0 instead of 4.9 semitones, with 19% gross errors. 600 Hz tracks voices from 90 to 350 Hz to within 10 cents median and costs no measurable time. The hesitation check (6.7) keeps 65 to 400 Hz.
+  - **Synthetic voices:** some text-to-speech voices (e.g. Windows' Microsoft David) give pYIN voiced probabilities far below real speech (median 0.02 on frames pYIN calls voiced), so their vocal variety reads not measured. A synthetic 90 Hz voice keeps 46% of its frames, so low pitch alone isn't the cause. Use a real recording, or a voice such as Microsoft Zira, for end-to-end checks.
   - **Pitch variation (Hz):** standard deviation of the remaining f0 values; shown on the report (FR9.4).
   - **Pitch range (semitones):** 12 × log2(p90 ÷ p10); used for scoring, so deep and high voices are judged equally.
 - **Loudness:** RMS in 50 ms frames over speech frames, in dB; averaged per second of speech.
@@ -376,7 +378,7 @@ A perfectly even pace gives 100%; a CV of 0.12 gives 76%; a CV of 0.5 or more gi
 
 ### 6.10 Scoring
 
-`ramp(x, a, b)` rises linearly from 0 at a to 1 at b (falling when a > b), clamped to 0..1. All numbers below live in `scoring/speech_v1_1.yaml` (version `speech-v1.1`), and each result stores the version it was scored with, so older reports keep their `speech-v1` scores.
+`ramp(x, a, b)` rises linearly from 0 at a to 1 at b (falling when a > b), clamped to 0..1. All numbers below live in `scoring/speech_v1_2.yaml` (version `speech-v1.2`), and each result stores the version it was scored with, so older reports keep their earlier scores.
 
 | Subscore | Formula | Weight |
 | --- | --- | --- |
@@ -388,6 +390,8 @@ A perfectly even pace gives 100%; a CV of 0.12 gives 76%; a CV of 0.5 or more gi
 Speech score = round(0.30 × pace + 0.35 × fluency + 0.15 × pausing + 0.20 × vocal variety). With low confidence, the score is still shown, with a note that audio quality may have affected it. The thresholds are starting values; the accuracy study (10.2) adjusts them and bumps the version to `speech-v2`.
 
 **speech-v1.1 changes from speech-v1:** boundary pauses and openers use punctuation sentences (6.4, 6.6); the fluency ramp is 6 → 0.5 events a minute (was 8 → 1); "Slow down in faster sections" joins the recommendations, and a talk with a severity 2+ observation always gets at least one recommendation (6.12); observation quotes read You said “…” (6.11).
+
+**speech-v1.2 changes from speech-v1.1:** pitch is tracked up to 600 Hz instead of 400 (6.8). No scoring number changed; vocal variety rises only for voices that go above 400 Hz.
 
 ### 6.11 Observations
 
@@ -437,7 +441,7 @@ Saved in `analysis_results.result`. Module 8 reads `status`, `score`, `subscores
 ```json
 {
   "schema": "speech-result-1",
-  "scoring_version": "speech-v1.1",
+  "scoring_version": "speech-v1.2",
   "status": "ok",
   "unavailable_reason": null,
   "duration_s": 494.2,
@@ -469,6 +473,8 @@ When `status` is `unavailable`, only `schema`, `status`, `unavailable_reason` an
 ### 6.14 Retention
 
 An hourly backend task (also run at start-up) finds sessions whose `retention_expires_at` has passed and whose `media_status` isn't deleted, deletes both R2 objects, and sets `media_status = deleted`. As a backup, an R2 lifecycle rule deletes any object older than 15 days. The transcript, results and report are kept.
+
+Built in Phase 9 as `app/services/retention.py`: batches of 50; an object R2 fails to delete leaves the row unmarked, so the next pass retries it; `RETENTION_ENABLED` (default on) turns the task off on a machine. Checked live on 9 December 2026: both objects deleted, `media_status = deleted`, the result kept, playback 410 `recording_deleted`, and a second pass found nothing.
 
 ## 7. Runners: local GPU and Modal
 
@@ -507,7 +513,7 @@ A backend task runs every minute:
 - **Stale heartbeat:** a running run with no heartbeat for 2 minutes is re-queued if it has attempts left, else failed (with `finish_session_if_complete`).
 - **Timeout:** a run started more than 15 minutes ago is failed with `timeout`.
 
-Built as `app/services/analysis_watchdog.py`, started with the backend (`ANALYSIS_WATCHDOG_ENABLED`, on by default); the rules live in `watchdog_runs` and `redispatch_queued_runs` (4.6). A re-queued run is spawned again at once with the Modal runner; with the local runner nothing is spawned, because the worker polls. A failing pass is logged once until one succeeds.
+Each run stores the environment that dispatched it (`analysis_module_runs.environment`: the backend's `MODAL_ENVIRONMENT`, or `local`), set when the backend queues or retries it (migration `20261216000000`). A watchdog only re-sends, re-queues or fails runs of its own environment, so a laptop on Modal `dev` and the deployed app on `main` share one database safely, and `claim_next_run('local', …)` only takes runs queued for the local worker. Built as `app/services/analysis_watchdog.py`, started with the backend (`WATCHDOG_ENABLED`, on by default; set it to false to turn the watchdog off on a machine); the rules live in `watchdog_runs` and `redispatch_queued_runs` (4.6). A re-queued run is spawned again at once with the Modal runner; with the local runner nothing is spawned, because the worker polls. A failing pass is logged once until one succeeds.
 
 ### 7.4 Getting ready to deploy
 
@@ -629,6 +635,8 @@ Automated tests never load CrisperWhisper; they use hand-made word timelines and
    - Pace error against the hand count (target within 5%).
    - Longest-pause error (target within 0.2 s).
 5. Adjust the scoring thresholds if needed and publish them as `speech-v2`.
+
+Tooling (Phase 9, ready, not yet run): the team guide [accuracy-study.md](accuracy-study.md) (recording mix, Audacity labels `F:`, `R:`, `P`, `START`, `END`, the reference text with `{fillers}`, the manifest), `backend/analysis/dev/study.py` (`check` and `compare`) and `backend/modal_app/study_app.py` (both models on a T4, a separate app that is never deployed). Plain Whisper is `large-v3-turbo` through faster-whisper, the same size as the CrisperWhisper turbo the app uses. Both transcripts go through the app's own filler, repeat and pause rules, so the difference between the columns is the transcription alone.
 
 ### 10.3 Model benchmark (first task)
 

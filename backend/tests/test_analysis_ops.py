@@ -25,14 +25,14 @@ class WatchdogStore:
         self.actions, self.queued, self.error = list(actions), list(queued), error
         self.calls = []
 
-    async def watchdog_runs(self, stale_s, timeout_s):
-        self.calls.append(("watchdog", stale_s, timeout_s))
+    async def watchdog_runs(self, environment, stale_s, timeout_s):
+        self.calls.append(("watchdog", environment, stale_s, timeout_s))
         if self.error:
             raise self.error
         return self.actions
 
-    async def redispatch_queued_runs(self, older_s, limit=20):
-        self.calls.append(("redispatch", older_s))
+    async def redispatch_queued_runs(self, environment, older_s, limit=20):
+        self.calls.append(("redispatch", environment, older_s))
         return self.queued
 
 
@@ -51,8 +51,8 @@ ACTIONS = [{"run_id": "r1", "action": "requeued"}, {"run_id": "r2", "action": "f
 
 def test_with_modal_requeued_and_lost_runs_are_spawned_again():
     store, dispatcher = WatchdogStore(ACTIONS, queued=["r9"]), Dispatcher()
-    out = run(analysis_watchdog.tick(store, dispatcher, Settings(analysis_runner="modal")))
-    assert store.calls == [("watchdog", 120, 900), ("redispatch", 120)]
+    out = run(analysis_watchdog.tick(store, dispatcher, Settings(analysis_runner="modal", modal_environment="dev")))
+    assert store.calls == [("watchdog", "dev", 120, 900), ("redispatch", "dev", 120)]
     assert dispatcher.runs == ["r1", "r9"] and out["spawned"] == ["r1", "r9"]
     assert out["actions"] == ACTIONS
 
@@ -65,7 +65,7 @@ def test_a_spawn_that_fails_is_not_counted():
 def test_the_local_worker_polls_by_itself_so_nothing_is_spawned():
     store, dispatcher = WatchdogStore(ACTIONS, queued=["r9"]), Dispatcher()
     out = run(analysis_watchdog.tick(store, dispatcher, Settings(analysis_runner="local")))
-    assert store.calls == [("watchdog", 120, 900)] and dispatcher.runs == [] and out["spawned"] == []
+    assert store.calls == [("watchdog", "local", 120, 900)] and dispatcher.runs == [] and out["spawned"] == []
 
 
 def test_a_failing_watchdog_logs_once_until_it_recovers(caplog, monkeypatch):
@@ -207,15 +207,15 @@ def test_usage_count_calls_the_job_function():
 
 def test_watchdog_runs_returns_run_ids_and_actions():
     gw, seen = gateway(httpx.Response(200, json=[{"run_id": "r1", "action": "requeued"}]))
-    assert run(gw.watchdog_runs(120, 900)) == [{"run_id": "r1", "action": "requeued"}]
-    assert body(seen[0]) == {"p_stale_s": 120, "p_timeout_s": 900}
+    assert run(gw.watchdog_runs("dev", 120, 900)) == [{"run_id": "r1", "action": "requeued"}]
+    assert body(seen[0]) == {"p_environment": "dev", "p_stale_s": 120, "p_timeout_s": 900}
 
 
 @pytest.mark.parametrize("rows", [["r1", "r2"], [{"redispatch_queued_runs": "r1"}, {"redispatch_queued_runs": "r2"}]])
 def test_redispatch_reads_either_reply_shape(rows):
     gw, seen = gateway(httpx.Response(200, json=rows))
-    assert run(gw.redispatch_queued_runs(120)) == ["r1", "r2"]
-    assert body(seen[0]) == {"p_older_s": 120, "p_limit": 20}
+    assert run(gw.redispatch_queued_runs("main", 120)) == ["r1", "r2"]
+    assert body(seen[0]) == {"p_environment": "main", "p_older_s": 120, "p_limit": 20}
 
 
 def test_ping_reads_one_row_and_raises_when_down():
@@ -230,4 +230,45 @@ def test_ping_reads_one_row_and_raises_when_down():
 def test_a_failing_rpc_is_unavailable():
     gw, _ = gateway(httpx.Response(500, json={"code": "XX000"}))
     with pytest.raises(SupabaseUnavailable):
-        run(gw.watchdog_runs(120, 900))
+        run(gw.watchdog_runs("dev", 120, 900))
+
+
+def test_a_dev_watchdog_asks_only_for_dev_runs_and_main_only_for_main():
+    """The database functions filter by environment (tests/db); here, each backend asks for its own."""
+    for env in ("dev", "main"):
+        store, dispatcher = WatchdogStore([{"run_id": f"{env}-run", "action": "requeued"}], queued=[f"{env}-lost"]), Dispatcher()
+        out = run(analysis_watchdog.tick(store, dispatcher, Settings(analysis_runner="modal", modal_environment=env)))
+        assert {c[1] for c in store.calls} == {env}
+        assert dispatcher.runs == [f"{env}-run", f"{env}-lost"] and out["spawned"] == dispatcher.runs
+
+
+def test_watchdog_enabled_turns_the_task_off(monkeypatch):
+    monkeypatch.setenv("WATCHDOG_ENABLED", "false")
+    assert Settings().watchdog_enabled is False
+    monkeypatch.setenv("WATCHDOG_ENABLED", "true")
+    assert Settings().watchdog_enabled is True
+
+
+def test_the_lifespan_starts_the_watchdog_only_when_enabled(monkeypatch):
+    from app import main
+
+    started = []
+
+    async def fake_watchdog(*args):
+        started.append(args[2].run_environment)
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(main, "watchdog_forever", fake_watchdog)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_test")
+    monkeypatch.setenv("MODAL_ENVIRONMENT", "main")
+    for enabled, expected in (("false", []), ("true", ["main"])):
+        monkeypatch.setenv("WATCHDOG_ENABLED", enabled)
+        config.get_settings.cache_clear()
+        started.clear()
+        try:
+            with TestClient(main.create_app()):
+                pass
+        finally:
+            config.get_settings.cache_clear()
+        assert started == expected

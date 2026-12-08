@@ -134,3 +134,49 @@ def test_as_measures_labels_the_voice_metrics(monkeypatch):
         "pitch_variation": ("Hz", "measured"), "pitch_range": ("semitones", "measured"),
         "loudness_variation": ("dB", "measured")}
     assert out["metrics"]["pitch_range"]["value"] is not None
+
+
+# -- voices from deep to high (speech-v1.2) ------------------------------------------------
+
+def speech_like(base_hz: float, seconds: float = 12.0, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """A harmonic voice with vowel formants, 0.22 s syllables, phrase declination
+    (+3 to -2 semitones) and an accent (+3) on one syllable in four; returns the
+    samples and the true pitch of every voiced sample (NaN elsewhere)."""
+    from scipy.signal import lfilter
+
+    rng = np.random.default_rng(seed)
+    sr = 16_000
+    n = int(seconds * sr)
+    st, env = np.full(n, np.nan), np.zeros(n)
+    pos = 0.0
+    while pos < seconds - 3:
+        start, syll = pos, 0
+        while pos - start < 2.4:
+            a, b = int(pos * sr), int((pos + 0.22) * sr)
+            x = np.linspace(0, 1, b - a)
+            st[a:b] = 3 - 5 * (pos - start) / 2.4 + (3.0 if syll % 4 == 1 else 0.0) * np.sin(np.pi * x)
+            env[a:b] = np.sin(np.pi * x) ** 0.5
+            pos, syll = pos + 0.28, syll + 1
+        pos += 0.5
+    voiced = ~np.isnan(st)
+    f0 = base_hz * 2 ** (np.nan_to_num(st) / 12) * (1 + rng.normal(0, 0.005, n))
+    phase = 2 * np.pi * np.cumsum(f0) / sr
+    src = sum(np.where(k * f0 < 7000, np.sin(k * phase) / k ** 1.2, 0) for k in range(1, int(4000 / base_hz) + 1))
+    out = np.zeros(n)
+    for f, gain in ((600, 1.0), (1500, 0.6), (2500, 0.3)):
+        r = np.exp(-np.pi * 100 / sr)
+        out += gain * lfilter([1 - r], [1, -2 * r * np.cos(2 * np.pi * f / sr), r * r], src)
+    out = out * env + rng.normal(0, 0.002, n)
+    return (0.3 * out / np.abs(out).max()).astype(np.float32), np.where(voiced, f0, np.nan)
+
+
+@pytest.mark.pyin
+@pytest.mark.parametrize("base_hz", [90, 120, 200, 250, 300, 350])
+def test_deep_and_high_voices_are_tracked_with_their_full_range(base_hz):
+    samples, truth = speech_like(base_hz)
+    v = voice.analyse(samples, all_speech(len(samples) / 16_000))
+    voiced = truth[np.isfinite(truth)]
+    true_range = 12 * np.log2(np.percentile(voiced, 90) / np.percentile(voiced, 10))
+    assert v.voiced_frames >= 0.4 * voiced.size / 320  # well above the 50-frame minimum
+    assert abs(12 * np.log2(v.pitch_median_hz / np.median(voiced))) < 0.5  # median within half a semitone
+    assert abs(v.pitch_range_st - true_range) < 0.6  # a 350 Hz voice's rises above 400 Hz count too

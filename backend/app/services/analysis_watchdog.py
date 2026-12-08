@@ -9,8 +9,14 @@
   each one is spawned at most once per 2 minutes). The local worker polls the
   queue itself, so nothing is spawned for it.
 
-All in the database functions of migration 20261215000000; this loop only
-calls them and the dispatcher. Logs ids, counts and actions only.
+Only runs this backend's environment dispatched (``Settings.run_environment``:
+its MODAL_ENVIRONMENT, or ``local``) are touched, so a laptop on Modal dev and
+the deployed app on Modal main can share one database without re-sending or
+re-queuing each other's runs. ``WATCHDOG_ENABLED=false`` turns it off.
+
+All in the database functions of migrations 20261215000000 and
+20261216000000; this loop only calls them and the dispatcher. Logs ids,
+counts and actions only.
 """
 
 from __future__ import annotations
@@ -31,22 +37,23 @@ LOST_DISPATCH_S = 120
 
 
 class WatchdogStore(Protocol):
-    async def watchdog_runs(self, stale_s: int, timeout_s: int) -> list[dict[str, str]]: ...
-    async def redispatch_queued_runs(self, older_s: int, limit: int = 20) -> list[str]: ...
+    async def watchdog_runs(self, environment: str, stale_s: int, timeout_s: int) -> list[dict[str, str]]: ...
+    async def redispatch_queued_runs(self, environment: str, older_s: int, limit: int = 20) -> list[str]: ...
 
 
 async def tick(store: WatchdogStore, dispatcher: Dispatcher, settings: Settings) -> dict[str, Any]:
     """One pass; returns what it did (for the log and tests)."""
-    actions = await store.watchdog_runs(STALE_S, TIMEOUT_S)
+    environment = settings.run_environment
+    actions = await store.watchdog_runs(environment, STALE_S, TIMEOUT_S)
     for a in actions:
-        logger.warning("watchdog %s run=%s", a["action"], a["run_id"])
+        logger.warning("watchdog %s run=%s env=%s", a["action"], a["run_id"], environment)
     requeued = [a["run_id"] for a in actions if a["action"] == "requeued"]
     spawned: list[str] = []
     if settings.analysis_runner == "modal":
         for run_id in requeued:
             if await dispatcher.dispatch(run_id):
                 spawned.append(run_id)
-        for run_id in await store.redispatch_queued_runs(LOST_DISPATCH_S):
+        for run_id in await store.redispatch_queued_runs(environment, LOST_DISPATCH_S):
             logger.warning("watchdog re-spawning a queued run run=%s", run_id)
             if await dispatcher.dispatch(run_id):
                 spawned.append(run_id)

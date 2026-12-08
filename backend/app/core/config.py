@@ -87,8 +87,12 @@ class Settings(BaseSettings):
     # analysis_busy (spec 6.1). Unset: 120 in the dev environment, 150 otherwise.
     modal_monthly_run_limit: int | None = None
     # The minute task that re-spawns lost Modal runs and fails or re-queues stuck
-    # ones (spec 7.3). Off in tests.
-    analysis_watchdog_enabled: bool = True
+    # ones (spec 7.3), for this backend's own environment only. Turn it off on a
+    # machine that shouldn't run it. Off in tests.
+    watchdog_enabled: bool = True
+    # The hourly task that deletes recordings past retention_expires_at (spec 6.14).
+    # Safe on several machines at once; turn it off on one that shouldn't run it. Off in tests.
+    retention_enabled: bool = True
     # GET /api/health also checks the database and R2 (cached 30 s). Off in tests.
     health_probes_enabled: bool = True
 
@@ -107,6 +111,11 @@ class Settings(BaseSettings):
         if self.modal_monthly_run_limit is not None:
             return self.modal_monthly_run_limit
         return 120 if self.modal_environment == "dev" else 150
+
+    @property
+    def run_environment(self) -> str:
+        """Stamped on every run this backend dispatches; its watchdog handles only these."""
+        return self.modal_environment if self.analysis_runner == "modal" else "local"
 
     @property
     def r2_endpoint(self) -> str:

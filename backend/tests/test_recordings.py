@@ -35,6 +35,7 @@ class Store:
         self.retried, self.retry_ok = [], True
         self.decks = {(DECK, USER)}
         self.used, self.usage_down, self.usage_asked = 0, False, []
+        self.environments, self.retry_environment = {}, None
 
     def _check(self):
         if self.down:
@@ -66,12 +67,14 @@ class Store:
         row.update(fields)
         return True
 
-    async def queue_run(self, session_id, user_id, module):
+    async def queue_run(self, session_id, user_id, module, environment):
+        self.environments[(session_id, module)] = environment
         return self.runs.setdefault((session_id, module), f"run-{len(self.runs) + 1}")
 
-    async def retry_runs(self, session_id, user_id):
+    async def retry_runs(self, session_id, user_id, environment):
         self._check()
         self.retried.append(session_id)
+        self.retry_environment = environment
         return [run for (sid, _), run in self.runs.items() if sid == session_id] if self.retry_ok else []
 
     async def delete_recording(self, session_id, user_id):
@@ -541,3 +544,18 @@ def test_usage_reports_the_month_so_far(api):
     assert body == {"runner": "modal", "used": 7, "limit": 120}
     store.usage_down = True
     assert client.get("/api/analysis/usage").status_code == 503
+
+
+# -- runs carry the dispatching environment (each watchdog handles its own) ----------------
+
+@pytest.mark.parametrize("runner, modal_env, expected", [("modal", "dev", "dev"), ("modal", "main", "main"),
+                                                         ("local", "main", "local")])
+def test_runs_are_stamped_with_the_dispatching_environment(api, monkeypatch, runner, modal_env, expected):
+    client, store, storage, dispatcher, _ = api
+    monkeypatch.setenv("ANALYSIS_RUNNER", runner)
+    monkeypatch.setenv("MODAL_ENVIRONMENT", modal_env)
+    config.get_settings.cache_clear()
+    sid = finished(client, store, storage, status="failed")
+    assert store.environments[(sid, "speech")] == expected
+    assert client.post(f"/api/recordings/{sid}/retry").status_code == 202
+    assert store.retry_environment == expected

@@ -1,8 +1,9 @@
 """Pitch and loudness (spec 6.8; FR4.4.9 and FR4.4.10). All Measured.
 
-Pitch: pYIN inside the VAD speech regions only. Frames with voiced probability
-above 0.5 are kept, then frames more than an octave from the median (tracking
-jumps) are dropped.
+Pitch: pYIN from 65 to 600 Hz inside the VAD speech regions only. Frames with
+voiced probability above 0.5 are kept, then frames more than an octave from the
+median (tracking jumps) are dropped. The ceiling is 600 Hz, not the hesitation
+check's 400, so a higher voice's rises are tracked (speech-v1.2).
   * pitch variation (Hz): standard deviation of the kept f0, shown on the report;
   * pitch range (semitones): 12 * log2(p90 / p10), used for scoring, so deep
     and high voices are judged alike.
@@ -23,8 +24,9 @@ from analysis.audio import SAMPLE_RATE
 from analysis.hesitations import PYIN
 from analysis.vad import FRAME_S, SpeechMap
 
+PITCH_PYIN = {**PYIN, "fmax": 600}  # a 350 Hz voice rising 9 semitones still fits
 VOICED_MIN = 0.5
-HOP_S = PYIN["hop_length"] / SAMPLE_RATE  # 0.02 s
+HOP_S = PITCH_PYIN["hop_length"] / SAMPLE_RATE  # 0.02 s
 MIN_PITCH_FRAMES = 50  # 1 s of voiced frames
 MERGE_GAP_S = 0.25  # speech regions closer than this are tracked in one call
 MAX_CHUNK_S = 30.0  # bounds pYIN's memory on long regions
@@ -52,7 +54,7 @@ def pyin_track(samples: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """f0 (Hz, NaN when unvoiced) and voiced probability per 20 ms frame."""
     import librosa
 
-    f0, _, voiced_prob = librosa.pyin(np.ascontiguousarray(samples, dtype=np.float32), **PYIN)
+    f0, _, voiced_prob = librosa.pyin(np.ascontiguousarray(samples, dtype=np.float32), **PITCH_PYIN)
     return f0, voiced_prob
 
 
@@ -77,7 +79,7 @@ def chunks(regions: list[tuple[float, float]], merge_gap_s: float = MERGE_GAP_S,
 def track_pitch(samples: np.ndarray, regions: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
     """Times and f0 of the voiced frames inside speech (before the octave filter)."""
     times, values = [], []
-    min_len = PYIN["frame_length"]
+    min_len = PITCH_PYIN["frame_length"]
     for s, e in chunks(regions):
         a, b = round(s * SAMPLE_RATE), round(e * SAMPLE_RATE)
         if b - a < min_len:

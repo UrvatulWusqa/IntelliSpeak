@@ -20,8 +20,8 @@ def upload_session(db, user, media_status="audio_ready", **cols):
                       list(values.values())))
 
 
-def new_run(db, session, user, module="speech", **cols):
-    values = {"session_id": session, "user_id": user, "module": module, **cols}
+def new_run(db, session, user, module="speech", environment="local", **cols):
+    values = {"session_id": session, "user_id": user, "module": module, "environment": environment, **cols}
     names = ", ".join(values)
     marks = ", ".join(["%s"] * len(values))
     return str(db.one(f"insert into public.analysis_module_runs ({names}) values ({marks}) returning id",
@@ -445,9 +445,10 @@ def test_end_run_checks_its_arguments(db):
 
 # -- retry (Phase 7) ------------------------------------------------------------------
 
-def retry(db, session, user):
+def retry(db, session, user, environment="local"):
     with db.as_role("service_role"):
-        return [str(r[0]) for r in db.all("select * from public.retry_session_runs(%s, %s)", (session, user))]
+        return [str(r[0]) for r in db.all("select * from public.retry_session_runs(%s, %s, %s)",
+                                          (session, user, environment))]
 
 
 def failed_session(db, user, error="no_speech", media_status="ready"):
@@ -494,7 +495,7 @@ def test_only_the_service_role_can_retry(db):
     user = db.new_user()
     session, _ = failed_session(db, user)
     with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
-        db.conn.execute("select public.retry_session_runs(%s, %s)", (session, user))
+        db.conn.execute("select public.retry_session_runs(%s, %s, 'dev')", (session, user))
 
 
 # -- Phase 8: usage, watchdog, redispatch, release (spec 6.1, 7.1, 7.3) ----------------------
@@ -514,10 +515,11 @@ def backdate_updated(db, runs, minutes=3):
         db.conn.execute("set session_replication_role = origin")
 
 
-def watchdog(db, stale=120, timeout=900):
+def watchdog(db, stale=120, timeout=900, environment="local", mine=None):
+    """Actions on this test's runs (``mine``; other tests' runs share the database)."""
     with db.as_role("service_role"):
-        return sorted((str(r[0]), r[1]) for r in db.all("select run_id, action from public.watchdog_runs(%s, %s)",
-                                                         (stale, timeout)))
+        rows = db.all("select run_id, action from public.watchdog_runs(%s, %s, %s)", (environment, stale, timeout))
+    return sorted((str(r[0]), r[1]) for r in rows if mine is None or str(r[0]) in mine)
 
 
 def test_every_claim_counts_toward_the_month_and_deleting_does_not_lower_it(db):
@@ -546,7 +548,7 @@ def test_usage_is_server_only(db):
         db.all("select * from public.analysis_claims")
     with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
         db.one("select public.analysis_usage_count('modal')")
-    for fn in ("public.watchdog_runs()", "public.redispatch_queued_runs()",
+    for fn in ("public.watchdog_runs('dev')", "public.redispatch_queued_runs('dev')",
                "public.release_run('00000000-0000-4000-8000-000000000000')"):
         with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
             db.all(f"select * from {fn}")
@@ -557,16 +559,16 @@ def test_watchdog_requeues_a_silent_run_then_fails_it(db):
     session = upload_session(db, user)
     run = new_run(db, session, user)
     claim(db, run, "modal")
-    assert watchdog(db) == []  # heartbeat is fresh
+    assert watchdog(db, mine={run}) == []  # heartbeat is fresh
     db.one("update public.analysis_module_runs set heartbeat_at = now() - interval '3 minutes' where id = %s "
            "returning id", (run,))
-    assert watchdog(db) == [(run, "requeued")]
+    assert watchdog(db, mine={run}) == [(run, "requeued")]
     assert run_state(db, run) == ("queued", 1, None, False)
     assert session_state(db, session)[:3] == ("processing", 5, "Waiting to start")
     claim(db, run, "modal")
     db.one("update public.analysis_module_runs set heartbeat_at = now() - interval '3 minutes' where id = %s "
            "returning id", (run,))
-    assert watchdog(db) == [(run, "failed")]
+    assert watchdog(db, mine={run}) == [(run, "failed")]
     assert run_state(db, run) == ("failed", 2, "internal_error", True)
     assert session_state(db, session)[0] == "failed"
     assert [n[0] for n in notifications(db, user)] == ["analysis_failed"]
@@ -579,10 +581,10 @@ def test_watchdog_fails_a_run_past_the_time_limit_with_timeout(db):
     claim(db, run, "modal")
     db.one("update public.analysis_module_runs set started_at = now() - interval '16 minutes' where id = %s "
            "returning id", (run,))  # still heartbeating, but too long
-    assert watchdog(db) == [(run, "timed_out")]
+    assert watchdog(db, mine={run}) == [(run, "timed_out")]
     assert run_state(db, run) == ("failed", 1, "timeout", True)
     assert session_state(db, session)[0] == "failed"
-    assert watchdog(db) == []
+    assert watchdog(db, mine={run}) == []
 
 
 def test_redispatch_hands_out_old_queued_runs_once_per_period(db):
@@ -594,7 +596,7 @@ def test_redispatch_hands_out_old_queued_runs_once_per_period(db):
 
     def due():
         with db.as_role("service_role"):
-            return [str(r[0]) for r in db.all("select * from public.redispatch_queued_runs(120, 500)")
+            return [str(r[0]) for r in db.all("select * from public.redispatch_queued_runs('local', 120, 500)")
                     if str(r[0]) in mine]
 
     assert due() == [old]  # not the fresh one, nor the one whose audio hasn't arrived
@@ -611,3 +613,76 @@ def test_release_puts_a_run_back_without_using_an_attempt(db):
         assert db.one("select public.release_run(%s)", (run,)) is False  # no longer running
     assert run_state(db, run) == ("queued", 0, None, False)
     assert session_state(db, session)[:3] == ("processing", 5, "Waiting to start")
+
+
+# -- each environment's watchdog handles its own runs ---------------------------------------
+
+def silent(db, run, minutes=3):
+    db.one("update public.analysis_module_runs set heartbeat_at = now() - make_interval(mins => %s) where id = %s "
+           "returning id", (minutes, run))
+
+
+def test_a_dev_watchdog_leaves_main_runs_alone(db):
+    user = db.new_user()
+    dev_run = new_run(db, upload_session(db, user), user, environment="dev")
+    main_run = new_run(db, upload_session(db, user), user, environment="main")
+    mine = {dev_run, main_run}
+    for run in mine:
+        claim(db, run, "modal")
+        silent(db, run)
+    assert watchdog(db, environment="dev", mine=mine) == [(dev_run, "requeued")]
+    assert run_state(db, main_run)[0] == "running"  # still main's to deal with
+    assert watchdog(db, environment="main", mine=mine) == [(main_run, "requeued")]
+    # timeouts too
+    for run in mine:
+        claim(db, run, "modal")
+    db.one("update public.analysis_module_runs set started_at = now() - interval '16 minutes' "
+           "where id = any(%s::uuid[]) returning id", (list(mine),))
+    assert watchdog(db, environment="dev", mine=mine) == [(dev_run, "timed_out")]
+    assert run_state(db, main_run)[0] == "running"
+
+
+def test_a_dev_watchdog_never_re_sends_a_main_run(db):
+    user = db.new_user()
+    dev_run = new_run(db, upload_session(db, user), user, environment="dev")
+    main_run = new_run(db, upload_session(db, user), user, environment="main")
+    backdate_updated(db, [dev_run, main_run])
+
+    def due(environment):
+        with db.as_role("service_role"):
+            return [str(r[0]) for r in db.all("select * from public.redispatch_queued_runs(%s, 120, 500)",
+                                              (environment,)) if str(r[0]) in (dev_run, main_run)]
+
+    assert due("dev") == [dev_run]
+    assert due("main") == [main_run]
+
+
+def test_the_local_worker_takes_only_runs_queued_for_it(db):
+    user = db.new_user()
+    modal_run = new_run(db, upload_session(db, user), user, environment="dev")
+    local_run = new_run(db, upload_session(db, user), user, environment="local")
+    taken = []
+    while (row := claim_next(db)):  # other tests may have left local runs queued
+        taken.append(str(row[0][0]))
+        if taken[-1] == local_run:
+            break
+    assert local_run in taken and modal_run not in taken
+    assert run_state(db, modal_run)[0] == "queued"
+    assert len(claim(db, modal_run, "modal")) == 1  # Modal still claims it by id
+
+
+def test_retry_stamps_the_retrying_environment(db):
+    user = db.new_user()
+    session, run = failed_session(db, user)
+    assert retry(db, session, user, environment="main") == [run]
+    assert db.one("select environment from public.analysis_module_runs where id = %s", (run,)) == "main"
+
+
+def test_every_run_names_a_valid_environment(db):
+    user = db.new_user()
+    session = upload_session(db, user)
+    with pytest.raises(psycopg.errors.NotNullViolation):
+        db.one("insert into public.analysis_module_runs (session_id, user_id, module) values (%s, %s, 'speech') "
+               "returning id", (session, user))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        new_run(db, session, user, environment="Main Env")

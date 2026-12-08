@@ -12,6 +12,7 @@
     "check:import": "node e2e/import-flow.mjs",
     "check:upload": "node e2e/upload-flow.mjs",
     "check:report": "node e2e/report-flow.mjs",
+    "check:report-layout": "node e2e/report-layout.mjs",
     "check:flow": "node e2e/full-flow.mjs",
     "check:layout": "node e2e/layout-check.mjs",
     "check:live": "node e2e/live-run.mjs",

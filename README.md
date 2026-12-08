@@ -313,7 +313,7 @@ variation in dB, and the windows the observations use), then the score and feedb
 four subscores and the score, observations, a two-sentence summary, strengths and up to three
 recommendations with exercises at the user's level). The run saves the speech result (6.13) in
 `analysis_results.metrics`, and the session's overall score is the speech score until Module 8.
-Every scoring number is in `analysis/scoring/speech_v1_1.yaml`; change it there and bump the version.
+Every scoring number is in `analysis/scoring/speech_v1_2.yaml`; change it there and bump the version.
 A recording with no speech (`no_speech`) or too quiet to use
 (`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
 the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
@@ -321,6 +321,15 @@ kept for the report (from Phase 6). Transcription progress moves from 20% to 58%
 because the model has no progress callback. The first pYIN call (hesitations, pitch) compiles for about 30 s on a
 new laptop install; numba caches it after that, and the image caches it at build time. Pitch tracking
 runs only over speech and takes about 3% of the audio's length on Modal's CPU.
+
+#### Module 4 accuracy study (spec 10.2)
+
+The team records and labels 10 talks, then plain Whisper and CrisperWhisper are compared on them
+with the app's own filler, repeat and pause rules. How to record and label, and the commands, are in
+[docs/module-4/accuracy-study.md](docs/module-4/accuracy-study.md): `python -m analysis.dev.study
+check`, then `modal run --env dev modal_app/study_app.py` (a separate app, never deployed; about 3 GPU
+minutes for 10 clips), then `python -m analysis.dev.study compare`, which writes
+`docs/module-4/accuracy-study-results.md` (numbers only).
 
 #### Module 4 uploads (backend)
 
@@ -349,9 +358,18 @@ run for the local worker. The backend needs the object-only `R2_*` key in `.env`
   (UTC) reaches `MODAL_MONTHLY_RUN_LIMIT` (120 in `dev`, 150 in `main` unless set), new uploads and
   retries get 429 `analysis_busy` with `resets_at`. The Upload page warns when 10 or fewer are left.
   The local runner has no cap.
-- **Watchdog:** a backend task every minute (`ANALYSIS_WATCHDOG_ENABLED`). It fails runs older than
-  15 minutes with `timeout` and re-queues a run with no heartbeat for 2 minutes (or fails it after
-  its second attempt). With Modal it also re-spawns runs still queued after 2 minutes.
+- **Watchdog:** a backend task every minute (`WATCHDOG_ENABLED`, on by default). It fails runs older
+  than 15 minutes with `timeout` and re-queues a run with no heartbeat for 2 minutes (or fails it
+  after its second attempt). With Modal it also re-spawns runs still queued after 2 minutes. Each run
+  records the environment that dispatched it (`MODAL_ENVIRONMENT`, or `local`), and a watchdog only
+  touches its own. A laptop on `dev` and the deployed app on `main` can share the database without
+  re-sending each other's runs, and the local worker only takes runs queued for it. A run queued
+  under one runner stays with it: after switching `ANALYSIS_RUNNER`, finish or retry old runs.
+- **Retention:** a backend task at start-up and then hourly (`RETENTION_ENABLED`, on by default)
+  deletes the R2 files of uploads past `retention_expires_at` (14 days, `RECORDING_RETENTION_DAYS`)
+  and sets `media_status = deleted`, 50 at a time. Scores, transcripts and reports are kept, and
+  playback answers 410 `recording_deleted`. A file R2 can't delete is retried on the next pass. The
+  bucket's 15-day lifecycle rule is the backup. It needs the object-only `R2_*` key.
 - **Health:** `GET /api/health` adds `database` and `storage` (`{ok, ms}`, cached 30 s), `analysis`
   (the runner, plus the Modal environment or the local GPU) and `status: "degraded"` when either
   service doesn't answer.
@@ -398,6 +416,7 @@ installed Microsoft Edge:
 | `npm run check:import` | The import page and imported decks | Mocked |
 | `npm run check:upload` | The Upload page: refused files, MP4/MOV/WebM converted in Edge (WAV and 720p copy), leaving mid-upload, Cancel, at 1366 and 390 px | Mocked |
 | `npm run check:report` | The report page: Speech & Voice tab with sample results at 1366 and 390 px, tabs by keyboard and URL, playback from an observation, a deleted recording, live progress through a mocked Realtime socket, Retry, not found, `/reports` and the Dashboard links | Mocked |
+| `npm run check:report-layout` | The Upload page (empty, file chosen, allowance used up) and every report state (Speech & Voice, Overview, coming soon, deleted recording, processing, Retry, no speech) plus the Dashboard, at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, content cut off, targets under 24 px, page errors | Mocked |
 | `npm run check:live-report -- <clip>` | One upload through the real Upload page, R2 and the Modal dev app, watched live on the report page; every Speech & Voice section, playback from two observations, and Retry on a second (tone-only) session; screenshots at 1366 and 390 px; then both sessions, their files and the test user are deleted (a few cents of Modal credit) | Live |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
 | `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
@@ -411,7 +430,7 @@ VITE_SUPABASE_URL=https://mock.supabase.test VITE_SUPABASE_ANON_KEY=mock \
 
 Screenshots go to `frontend/e2e/screenshots/` (not committed).
 
-`check:upload` and `check:report` need the test videos first (a synthetic colour pattern and tone, git-ignored):
+`check:upload`, `check:report` and `check:report-layout` need the test videos first (a synthetic colour pattern and tone, git-ignored):
 `backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py`.
 
 `npm run check:live` needs every migration applied. It starts its own backend on port 8010 with

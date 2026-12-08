@@ -56,8 +56,8 @@ class RecordingStore(Protocol):
     async def get_recording(self, session_id: str, user_id: str) -> dict[str, Any] | None: ...
     async def update_recording(self, session_id: str, user_id: str, fields: dict[str, Any], *,
                                media_status: tuple[str, ...]) -> bool: ...
-    async def queue_run(self, session_id: str, user_id: str, module: str) -> str: ...
-    async def retry_runs(self, session_id: str, user_id: str) -> list[str]: ...
+    async def queue_run(self, session_id: str, user_id: str, module: str, environment: str) -> str: ...
+    async def retry_runs(self, session_id: str, user_id: str, environment: str) -> list[str]: ...
     async def analysis_usage_count(self, runner: str) -> int: ...
     async def delete_recording(self, session_id: str, user_id: str) -> None: ...
 
@@ -229,8 +229,8 @@ async def _reject(storage: RecordingStorage, key: str, session_id: str, code: st
     return AppError(status, code, detail)
 
 
-async def audio_complete(store: RecordingStore, storage: RecordingStorage, dispatcher: Dispatcher, *,
-                         user_id: str, session_id: str) -> dict[str, str]:
+async def audio_complete(store: RecordingStore, storage: RecordingStorage, dispatcher: Dispatcher,
+                         settings: Settings, *, user_id: str, session_id: str) -> dict[str, str]:
     session = await _recording(store, session_id, user_id)
     if session["media_status"] != "pending":
         raise AppError(409, "invalid_state")
@@ -257,7 +257,7 @@ async def audio_complete(store: RecordingStore, storage: RecordingStorage, dispa
 
     try:
         # The run is created first: it can't be claimed until media_status is audio_ready.
-        run_id = await store.queue_run(session_id, user_id, "speech")
+        run_id = await store.queue_run(session_id, user_id, "speech", settings.run_environment)
         moved = await store.update_recording(session_id, user_id, {
             "media_status": "audio_ready", "audio_bytes": head["size"], "status": "processing",
             "progress": 5, "progress_label": "Waiting to start",
@@ -355,7 +355,7 @@ async def retry(store: RecordingStore, dispatcher: Dispatcher, settings: Setting
         raise AppError(409, "invalid_state")
     await check_allowance(store, settings)
     try:
-        run_ids = await store.retry_runs(session_id, user_id)
+        run_ids = await store.retry_runs(session_id, user_id, settings.run_environment)
     except SupabaseUnavailable as exc:
         raise AppError(503, "service_unavailable") from exc
     if not run_ids:

@@ -1,7 +1,7 @@
 """Observations, summary, strengths and recommendations (spec 6.11 and 6.12).
 
 All text comes from templates filled with the measured values: no AI. The
-numbers (thresholds, counts) are in ``analysis/scoring/speech_v1_1.yaml``.
+numbers (thresholds, counts) are in ``analysis/scoring/speech_v1_2.yaml``.
 """
 
 from __future__ import annotations

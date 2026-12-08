@@ -52,9 +52,11 @@ async def audio_complete(
     store: RecordingStore = Depends(get_recording_store),
     storage: RecordingStorage = Depends(get_storage),
     dispatcher: Dispatcher = Depends(get_dispatcher),
+    settings: Settings = Depends(get_settings),
 ):
     """Checks the uploaded WAV, queues the speech analysis and starts it (FR4.1.7, spec 5.2)."""
-    return await recordings.audio_complete(store, storage, dispatcher, user_id=user.id, session_id=str(session_id))
+    return await recordings.audio_complete(store, storage, dispatcher, settings, user_id=user.id,
+                                           session_id=str(session_id))
 
 
 @router.post("/{session_id}/video-link", response_model=UploadLink)

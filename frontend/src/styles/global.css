@@ -286,6 +286,19 @@ input:focus, select:focus { border-color: var(--primary); outline: none; box-sha
 .table thead th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .table tbody th { font-weight: 600; }
 .table tbody tr:last-child > * { border-bottom: none; }
+/* Narrow screens and 200% zoom: each row becomes a block (title, then a wrapping
+   line of the other cells), so nothing hides in a sideways scroll. */
+@media (max-width: 720px) {
+  .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .table-stack, .table-stack tbody { display: block; }
+  .table-stack tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; padding: 0.8rem 0; border-bottom: 1px solid var(--border); }
+  .table-stack tbody tr:last-child { border-bottom: none; }
+  .table-stack tbody tr > * { display: block; padding: 0; border: none; white-space: normal; }
+  .table-stack tbody th { flex-basis: 100%; }
+  .table-stack td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: 0.8rem; }
+  .table-stack .table-action { margin-left: auto; }
+  .table-stack .table-action a { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 24px; }
+}
 .type-pill { background: var(--surface-muted); border: 1px solid var(--border); border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.8rem; }
 .status { display: inline-flex; gap: 0.3rem; align-items: center; border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.8rem; font-weight: 600; background: var(--surface-muted); color: var(--muted); }
 .status-report_ready { background: var(--success-soft); color: var(--success); }

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 import httpx
@@ -770,13 +770,15 @@ class SupabaseGateway:
             raise SupabaseUnavailable(f"session update failed with {response.status_code}")
         return bool(response.json())
 
-    async def queue_run(self, session_id: str, user_id: str, module: str) -> str:
-        """Creates the session's run for ``module`` (status queued) and returns its id; an existing run is kept."""
+    async def queue_run(self, session_id: str, user_id: str, module: str, environment: str) -> str:
+        """Creates the session's run for ``module`` (status queued), stamped with the dispatching
+        ``environment`` (migration 20261216000000), and returns its id; an existing run is kept."""
         headers = {**service_headers(self.settings.supabase_service_role_key),
                    "Prefer": "resolution=ignore-duplicates,return=representation"}
         response = await self._request(
             "POST", f"{self.base}/rest/v1/analysis_module_runs", params={"on_conflict": "session_id,module"},
-            json={"session_id": session_id, "user_id": user_id, "module": module}, headers=headers,
+            json={"session_id": session_id, "user_id": user_id, "module": module, "environment": environment},
+            headers=headers,
         )
         if response.status_code >= 400:
             raise SupabaseUnavailable(f"run insert failed with {response.status_code}")
@@ -784,9 +786,11 @@ class SupabaseGateway:
             "select": "id", "session_id": f"eq.{session_id}", "module": f"eq.{module}"})
         return str(rows[0]["id"])
 
-    async def retry_runs(self, session_id: str, user_id: str) -> list[str]:
-        """Re-queues the session's failed runs (Module 4 migration 20261214000000); their ids, or none."""
-        rows = await self._rpc("retry_session_runs", {"p_session": session_id, "p_user": user_id})
+    async def retry_runs(self, session_id: str, user_id: str, environment: str) -> list[str]:
+        """Re-queues the session's failed runs for ``environment`` (migrations 20261214000000,
+        20261216000000); their ids, or none."""
+        rows = await self._rpc("retry_session_runs",
+                               {"p_session": session_id, "p_user": user_id, "p_environment": environment})
         return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
 
     async def ping(self) -> None:
@@ -801,15 +805,36 @@ class SupabaseGateway:
         """Runs claimed this calendar month (UTC) by one runner (migration 20261215000000)."""
         return int(await self._rpc("analysis_usage_count", {"p_runner": runner}) or 0)
 
-    async def watchdog_runs(self, stale_s: int, timeout_s: int) -> list[dict[str, str]]:
-        """Fails runs past the time limit, re-queues or fails silent ones: [{run_id, action}]."""
-        rows = await self._rpc("watchdog_runs", {"p_stale_s": stale_s, "p_timeout_s": timeout_s})
+    async def watchdog_runs(self, environment: str, stale_s: int, timeout_s: int) -> list[dict[str, str]]:
+        """Fails ``environment``'s runs past the time limit, re-queues or fails its silent ones: [{run_id, action}]."""
+        rows = await self._rpc("watchdog_runs",
+                               {"p_environment": environment, "p_stale_s": stale_s, "p_timeout_s": timeout_s})
         return [{"run_id": str(r["run_id"]), "action": r["action"]} for r in rows or []]
 
-    async def redispatch_queued_runs(self, older_s: int, limit: int = 20) -> list[str]:
-        """Queued runs nobody claimed for ``older_s`` seconds, handed out once per period."""
-        rows = await self._rpc("redispatch_queued_runs", {"p_older_s": older_s, "p_limit": limit})
+    async def redispatch_queued_runs(self, environment: str, older_s: int, limit: int = 20) -> list[str]:
+        """``environment``'s queued runs nobody claimed for ``older_s`` seconds, handed out once per period."""
+        rows = await self._rpc("redispatch_queued_runs",
+                               {"p_environment": environment, "p_older_s": older_s, "p_limit": limit})
         return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
+
+    async def expired_recordings(self, now: datetime, limit: int) -> list[dict[str, Any]]:
+        """Upload sessions past ``retention_expires_at`` whose media isn't deleted (spec 6.14), oldest first."""
+        return await self._select("sessions", {
+            "select": "id,audio_key,video_key", "session_type": "eq.upload",
+            "retention_expires_at": f"lt.{now.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}", "media_status": "neq.deleted",
+            "order": "retention_expires_at", "limit": str(limit)})
+
+    async def mark_media_deleted(self, session_id: str) -> bool:
+        """media_status = deleted, unless it already is; False when nothing changed."""
+        response = await self._request(
+            "PATCH", f"{self.base}/rest/v1/sessions",
+            params={"id": f"eq.{session_id}", "media_status": "neq.deleted", "select": "id"},
+            json={"media_status": "deleted"},
+            headers={**service_headers(self.settings.supabase_service_role_key), "Prefer": "return=representation"},
+        )
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"media update failed with {response.status_code}")
+        return bool(response.json())
 
     async def delete_recording(self, session_id: str, user_id: str) -> None:
         """Deletes the session; its runs, transcript and results go with it (cascade)."""

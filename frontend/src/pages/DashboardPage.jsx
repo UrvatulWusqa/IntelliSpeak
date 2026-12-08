@@ -312,19 +312,21 @@ export default function DashboardPage() {
           </EmptyState>
         ) : (
           <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th scope="col">Session</th><th scope="col">Type</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col">Score</th><th scope="col"><span className="sr-only">Action</span></th></tr>
+            {/* Stacks into one block per session on narrow screens (CSS), so the status and
+                the link stay in view; the roles keep it a table for screen readers. */}
+            <table className="table table-stack" role="table">
+              <thead role="rowgroup">
+                <tr role="row"><th scope="col" role="columnheader">Session</th><th scope="col" role="columnheader">Type</th><th scope="col" role="columnheader">Date</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Score</th><th scope="col" role="columnheader"><span className="sr-only">Action</span></th></tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {view.recent.map((s) => (
-                  <tr key={s.id}>
-                    <th scope="row">{s.title}</th>
-                    <td><span className="type-pill">{TYPE_LABEL[s.session_type]}</span></td>
-                    <td>{new Date(s.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                    <td><StatusBadge status={s.status} /></td>
-                    <td>{hasValidScore(s) ? Math.round(s.overall_score) : '–'}</td>
-                    <td>
+                  <tr key={s.id} role="row">
+                    <th scope="row" role="rowheader">{s.title}</th>
+                    <td role="cell"><span className="type-pill">{TYPE_LABEL[s.session_type]}</span></td>
+                    <td role="cell">{new Date(s.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                    <td role="cell"><StatusBadge status={s.status} /></td>
+                    <td role="cell" data-label="Score">{hasValidScore(s) ? Math.round(s.overall_score) : '–'}</td>
+                    <td role="cell" className="table-action">
                       {COMPLETED.has(s.status) ? (
                         <Link to={`/reports/${s.id}`}>Open report</Link>
                       ) : s.status === 'processing' ? (

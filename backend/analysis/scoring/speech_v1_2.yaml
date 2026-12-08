@@ -4,7 +4,9 @@
 # speech-v1.1: boundary pauses and openers use punctuation sentences, fluency
 # ramp 6 -> 0.5, "Slow down in faster sections", and a recommendation from the
 # top observation instead of none. Each result stores the version it was scored with.
-version: speech-v1.1
+# speech-v1.2: pitch is tracked up to 600 Hz (was 400; analysis/voice.py), so the
+# rises of higher voices count toward vocal variety. No number below changed.
+version: speech-v1.2
 
 weights: {pace: 0.30, fluency: 0.35, pausing: 0.15, vocal_variety: 0.20}
 
