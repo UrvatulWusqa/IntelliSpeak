@@ -1,0 +1,10 @@
+# For a plain `docker build -f analysis/Dockerfile .` (Modal passes its own
+# list). Docker reads this file instead of backend/.dockerignore, which is the
+# API image's and leaves analysis/ out. Never send secrets, recordings, saved
+# transcripts (real speech) or local models to a build.
+**
+!analysis/
+analysis/dev/transcripts/
+analysis/dev/models/
+**/__pycache__/
+**/*.pyc

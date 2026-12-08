@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from analysis.jobs import AudioStore, JobClient, JobStoreError
@@ -25,6 +26,10 @@ HEARTBEAT_S = 15.0
 
 class RunCancelled(Exception):
     """The run is no longer ours (re-queued or failed by the watchdog, or the session was deleted)."""
+
+
+class RunStopped(Exception):
+    """The local worker is shutting down (Ctrl+C): the run goes back to the queue."""
 
 
 class Heartbeat:
@@ -67,14 +72,43 @@ def run_claimed(run_id: str, runner: str, *, jobs: JobClient, store: AudioStore,
     return process(run, jobs=jobs, store=store, transcriber=transcriber, vad=vad, heartbeat_s=heartbeat_s)
 
 
+def claim_then_process(run_id: str, runner: str, *, jobs: JobClient,
+                       load_parts: Callable[[], tuple[AudioStore, Transcriber, SileroVad | None]],
+                       heartbeat_s: float = HEARTBEAT_S) -> str:
+    """Like ``run_claimed``, but claims before ``load_parts`` (the VAD and the
+    warm-up; the model itself loads inside the run). A cold Modal container
+    takes the run as soon as it starts, so the watchdog never mistakes a slow
+    start for a lost dispatch and spawns the run a second time."""
+    try:
+        run = jobs.claim_run(run_id, runner)
+    except JobStoreError as exc:
+        log.error("claim failed run=%s error=%s", run_id, exc)
+        return "error"
+    if run is None:
+        log.info("run not claimed run=%s", run_id)
+        return "not_claimed"
+    started = time.perf_counter()
+    try:
+        store, transcriber, vad = load_parts()
+    except Exception as exc:  # noqa: BLE001 - a retry may land on a healthy container
+        log.error("setup failed run=%s type=%s", run_id, type(exc).__name__)
+        return _fail(jobs, run_id, "internal_error", True, {}, started)
+    return process(run, jobs=jobs, store=store, transcriber=transcriber, vad=vad, heartbeat_s=heartbeat_s)
+
+
 def process(run: dict[str, Any], *, jobs: JobClient, store: AudioStore, transcriber: Transcriber,
-            vad: SileroVad | None = None, heartbeat_s: float = HEARTBEAT_S) -> str:
+            vad: SileroVad | None = None, heartbeat_s: float = HEARTBEAT_S,
+            stop: threading.Event | None = None) -> str:
+    """``stop`` (the local worker's Ctrl+C) is checked between steps: the step
+    in hand finishes, then the run is released back to the queue (``released``)."""
     run_id, session_id, user_id = run["id"], run["session_id"], run["user_id"]
     started = time.perf_counter()
     log.info("run started run=%s session=%s attempt=%s", run_id, session_id, run.get("attempts"))
 
     with Heartbeat(jobs, run_id, heartbeat_s) as beat:
         def progress(value: int, label: str) -> None:
+            if stop is not None and stop.is_set():
+                raise RunStopped()
             if beat.lost.is_set() or not jobs.set_progress(run_id, value, label):
                 raise RunCancelled()
 
@@ -108,6 +142,8 @@ def process(run: dict[str, Any], *, jobs: JobClient, store: AudioStore, transcri
         except RunCancelled:
             log.warning("run cancelled run=%s", run_id)
             return "cancelled"
+        except RunStopped:
+            return _release(jobs, run_id)
         except PipelineError as exc:
             metrics.update(exc.metrics_ms)
             if exc.code in FINAL_ERRORS:
@@ -131,6 +167,16 @@ def _save_unavailable(jobs: JobClient, run_id: str, session_id: str, user_id: st
                           "scoring_version": load_config()["version"], "error_message": exc.code})
     except JobStoreError as store_exc:
         log.error("unavailable result not saved run=%s error=%s", run_id, store_exc)
+
+
+def _release(jobs: JobClient, run_id: str) -> str:
+    try:
+        released = jobs.release_run(run_id)
+    except Exception as exc:  # noqa: BLE001 - the watchdog re-queues it after 2 minutes
+        log.error("release failed run=%s error=%s", run_id, exc)
+        return "error"
+    log.info("run released run=%s released=%s", run_id, released)
+    return "released" if released else "cancelled"
 
 
 def _fail(jobs: JobClient, run_id: str, code: str, retryable: bool, metrics: dict[str, int], started: float) -> str:

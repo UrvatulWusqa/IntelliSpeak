@@ -789,6 +789,28 @@ class SupabaseGateway:
         rows = await self._rpc("retry_session_runs", {"p_session": session_id, "p_user": user_id})
         return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
 
+    async def ping(self) -> None:
+        """A cheap read with the service key, for the health check; raises when unreachable."""
+        response = await self._request("GET", f"{self.base}/rest/v1/sessions",
+                                       params={"select": "id", "limit": "1"},
+                                       headers=service_headers(self.settings.supabase_service_role_key))
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"ping failed with {response.status_code}")
+
+    async def analysis_usage_count(self, runner: str) -> int:
+        """Runs claimed this calendar month (UTC) by one runner (migration 20261215000000)."""
+        return int(await self._rpc("analysis_usage_count", {"p_runner": runner}) or 0)
+
+    async def watchdog_runs(self, stale_s: int, timeout_s: int) -> list[dict[str, str]]:
+        """Fails runs past the time limit, re-queues or fails silent ones: [{run_id, action}]."""
+        rows = await self._rpc("watchdog_runs", {"p_stale_s": stale_s, "p_timeout_s": timeout_s})
+        return [{"run_id": str(r["run_id"]), "action": r["action"]} for r in rows or []]
+
+    async def redispatch_queued_runs(self, older_s: int, limit: int = 20) -> list[str]:
+        """Queued runs nobody claimed for ``older_s`` seconds, handed out once per period."""
+        rows = await self._rpc("redispatch_queued_runs", {"p_older_s": older_s, "p_limit": limit})
+        return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
+
     async def delete_recording(self, session_id: str, user_id: str) -> None:
         """Deletes the session; its runs, transcript and results go with it (cascade)."""
         response = await self._request(

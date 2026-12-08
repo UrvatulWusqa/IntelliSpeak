@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { overallProgress, uploadErrorMessage } from './uploadMessages';
+import { allowanceNotice, formatResetDate, overallProgress, uploadErrorMessage } from './uploadMessages';
 
 describe('upload messages', () => {
   it('uses recording wording for codes Module 2 also uses', () => {
@@ -22,5 +22,33 @@ describe('overall progress', () => {
     expect(overallProgress('uploading_video', 0, false)).toBeCloseTo(0.4);
     expect(overallProgress('done', null, false)).toBe(1);
     expect(overallProgress('idle', null, false)).toBe(0);
+  });
+});
+
+describe('the monthly analysis allowance', () => {
+  const resets = '2027-01-01T00:00:00Z';
+
+  it('names the reset day in the busy message, in UTC', () => {
+    expect(formatResetDate(resets)).toBe('1 January');
+    expect(uploadErrorMessage('analysis_busy', { resets_at: resets }))
+      .toBe('Analysis is paused until 1 January, when the monthly allowance resets.');
+    expect(uploadErrorMessage('analysis_busy')).toBe('Analysis is paused until the monthly allowance resets.');
+  });
+
+  it('says nothing with plenty left, no cap, or no count', () => {
+    expect(allowanceNotice({ runner: 'modal', used: 50, limit: 120, resets_at: resets })).toBeNull();
+    expect(allowanceNotice({ runner: 'local', used: 500, limit: null, resets_at: null })).toBeNull();
+    expect(allowanceNotice(null)).toBeNull();
+  });
+
+  it('warns when ten or fewer are left', () => {
+    expect(allowanceNotice({ used: 110, limit: 120, resets_at: resets }))
+      .toEqual({ kind: 'low', message: '10 analyses left until 1 January.' });
+    expect(allowanceNotice({ used: 119, limit: 120, resets_at: resets }).message).toBe('1 analysis left until 1 January.');
+  });
+
+  it('blocks once none are left', () => {
+    expect(allowanceNotice({ used: 125, limit: 120, resets_at: resets })).toEqual({
+      kind: 'blocked', message: 'Analysis is paused until 1 January, when the monthly allowance resets.' });
   });
 });

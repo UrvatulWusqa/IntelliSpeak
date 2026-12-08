@@ -83,6 +83,10 @@ class R2Storage:
         url = await self._call(sign)
         return {"url": url, "expires_at": datetime.now(timezone.utc) + timedelta(seconds=expires_s)}
 
+    async def ping(self) -> None:
+        """HEAD of the bucket, for the health check; raises when unreachable."""
+        await self._call(lambda: self.client.head_bucket(Bucket=self.bucket))
+
     async def head(self, key: str) -> dict[str, Any] | None:
         def head() -> dict[str, Any] | None:
             from botocore.exceptions import ClientError

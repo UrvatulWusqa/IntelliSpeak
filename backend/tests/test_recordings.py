@@ -34,10 +34,17 @@ class Store:
         self.sessions, self.runs, self.down = {}, {}, down
         self.retried, self.retry_ok = [], True
         self.decks = {(DECK, USER)}
+        self.used, self.usage_down, self.usage_asked = 0, False, []
 
     def _check(self):
         if self.down:
             raise SupabaseUnavailable("down")
+
+    async def analysis_usage_count(self, runner):
+        self.usage_asked.append(runner)
+        if self.usage_down:
+            raise SupabaseUnavailable("down")
+        return self.used
 
     async def get_presentation(self, presentation_id, user_id):
         self._check()
@@ -470,3 +477,67 @@ def test_presigned_get_is_for_one_key():
 def test_storage_without_keys_is_unavailable():
     with pytest.raises(StorageUnavailable):
         asyncio.run(R2Storage(config.Settings(r2_account_id="", r2_access_key_id="")).head("x"))
+
+
+# -- the Modal monthly allowance (spec 6.1) ---------------------------------------------------
+
+from app.services.recordings import month_resets_at  # noqa: E402
+
+
+def test_month_resets_at_is_the_first_of_next_month_utc():
+    assert month_resets_at(datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)) == datetime(2027, 1, 1, tzinfo=timezone.utc)
+    assert month_resets_at(datetime(2026, 2, 3, tzinfo=timezone.utc)) == datetime(2026, 3, 1, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("env, limit", [("dev", 120), ("main", 150)])
+def test_the_run_limit_depends_on_the_modal_environment(env, limit):
+    assert config.Settings(modal_environment=env).modal_run_limit == limit
+    assert config.Settings(modal_environment=env, modal_monthly_run_limit=5).modal_run_limit == 5
+
+
+def test_create_is_refused_once_the_month_is_used_up(api):
+    client, store, storage, _, _ = api
+    store.used = 120
+    res = create(client)
+    assert res.status_code == 429
+    body = res.json()
+    assert body["code"] == "analysis_busy" and body["resets_at"] == month_resets_at().isoformat()
+    assert body["detail"].startswith("Analysis is paused until 1 ")
+    assert int(res.headers["Retry-After"]) >= 60
+    assert store.sessions == {} and storage.signed == [] and store.usage_asked == ["modal"]
+    store.used = 119
+    assert create(client).status_code == 201
+
+
+def test_retry_is_refused_once_the_month_is_used_up(api):
+    client, store, storage, dispatcher, _ = api
+    sid = finished(client, store, storage, status="failed")
+    store.used, dispatcher.runs = 120, []
+    assert client.post(f"/api/recordings/{sid}/retry").json()["code"] == "analysis_busy"
+    assert store.retried == [] and dispatcher.runs == []
+
+
+def test_an_unreadable_count_lets_the_upload_through(api):
+    client, store, _, _, _ = api
+    store.used, store.usage_down = 999, True
+    assert create(client).status_code == 201
+
+
+def test_the_local_runner_has_no_cap(api, monkeypatch):
+    client, store, _, _, _ = api
+    monkeypatch.setenv("ANALYSIS_RUNNER", "local")
+    config.get_settings.cache_clear()
+    store.used = 999
+    assert create(client).status_code == 201 and store.usage_asked == []
+    assert client.get("/api/analysis/usage").json() == {"runner": "local", "used": 999, "limit": None,
+                                                         "resets_at": None}
+
+
+def test_usage_reports_the_month_so_far(api):
+    client, store, _, _, _ = api
+    store.used = 7
+    body = client.get("/api/analysis/usage").json()
+    assert datetime.fromisoformat(body.pop("resets_at")) == month_resets_at()
+    assert body == {"runner": "modal", "used": 7, "limit": 120}
+    store.usage_down = True
+    assert client.get("/api/analysis/usage").status_code == 503

@@ -203,6 +203,13 @@ One row per session and module with: `module = 'speech'`, `score` (0 to 100, nul
 - `heartbeat_run(p_id uuid)`: updates `heartbeat_at`.
 - `finish_session_if_complete(p_session uuid)`: when no run is queued or running, sets `analysis_status` (complete, partial or failed), `report_completed_at` and inserts the notification. Called after every run ends; idempotent.
 
+Added in Phase 8 (migration `20261215000000_module4_runner_ops.sql`), all service role only:
+
+- `analysis_claims (id, runner, run_id, claimed_at)`: one row per claim, written by `start_run` (used by both claim functions). The monthly cap (6.1) counts this month's `modal` rows with `analysis_usage_count(p_runner)`. Insert-only, with no foreign key: two runners claiming at once never wait on a shared counter row, and deleting a session can't lower the count. Every claim counts, retries included, because each one uses GPU time.
+- `watchdog_runs(p_stale_s, p_timeout_s) returns (run_id, action)`: the timeout and stale-heartbeat rules of 7.3 in one call; actions are `timed_out`, `requeued` or `failed`.
+- `redispatch_queued_runs(p_older_s, p_limit) returns setof uuid`: queued runs (media ready) unchanged for `p_older_s`; moves their `updated_at` on, so each is handed out at most once per period.
+- `release_run(p_id) returns boolean`: the local worker's Ctrl+C; a running run goes back to the queue without using up an attempt, and its session back to 5% "Waiting to start".
+
 Realtime is already on `sessions` from Module 1, which carries progress to the Dashboard and the upload page.
 
 ## 5. Backend API
@@ -219,7 +226,7 @@ New routes live in `app/api/recording_routes.py` under `/api/recordings`, use th
 | `GET /recordings/{id}/playback` | none | 200 `{url, expires_at, kind: "video" or "audio"}` | Presigned GET valid for 1 hour; video if stored, else audio; 410 `recording_deleted` after retention |
 | `POST /recordings/{id}/retry` | none | 202 | Re-queues failed runs; only while the audio is still stored |
 | `DELETE /recordings/{id}` | none | 204 | Cancel or delete: removes both R2 objects, then the session (cascading to runs, transcript and results) |
-| `GET /analysis/usage` | none | 200 `{used, limit, resets_at}` | This month's Modal analyses against the cap, for the upload page |
+| `GET /analysis/usage` | none | 200 `{runner, used, limit, resets_at}` | This month's analyses against the cap, for the upload page. With the local runner, `limit` and `resets_at` are null (no cap) |
 
 ### 5.2 Checking uploads
 
@@ -265,7 +272,7 @@ The pipeline is one Python package, `analysis/`, with no web framework in it, so
 | 100 | Report ready | Session finished |
 
 - **Time limits:** a run times out after 15 minutes. A run whose heartbeat is older than 2 minutes is put back in the queue if it has attempts left, otherwise marked failed.
-- **Monthly cap (Modal only):** `MODAL_MONTHLY_RUN_LIMIT` (default 150, adjusted once real GPU time per run is measured) counts runs claimed by Modal this calendar month. When it's reached, new uploads get `analysis_busy`. The local runner has no cap.
+- **Monthly cap (Modal only):** `MODAL_MONTHLY_RUN_LIMIT` (default 120 in the `dev` environment and 150 in `main`, adjusted once real GPU time per run is measured) counts runs claimed by Modal this calendar month (UTC), from `analysis_claims` (4.6). When it's reached, new uploads and retries get `analysis_busy` (429, with `resets_at`, midnight UTC on the 1st, and `Retry-After`). If the count can't be read, the upload goes ahead and the failure is logged. The Upload page reads `GET /analysis/usage`: a note when 10 or fewer are left, and Upload & analyze disabled when none are. The local runner has no cap.
 
 ### 6.2 Browser preparation (Upload page)
 
@@ -477,7 +484,7 @@ The same `analysis/` package runs in two places, chosen by `ANALYSIS_RUNNER`. Bo
 
 ### 7.1 Local worker
 
-Used when the month's Modal credit runs out, or to work offline. Setting it up is optional until then.
+Used when the month's Modal credit runs out, or to work offline. Setting it up is optional until then. Built as `app/worker.py` (`python -m app.worker`, `--check` to test the setup only). It uses the same `analysis.runner.process` as Modal, with CrisperWhisper's `transformers` backend by default. If the database can't be reached, it retries every 10 s and logs that once.
 
 - **Install:** PyTorch's CUDA build (not the default CPU build); check `torch.cuda.is_available()` at start-up and refuse to start with a clear message if it's False (unless `ANALYSIS_DEVICE=cpu` is set on purpose).
 - **Run:** fp16 on the GPU. A heartbeat thread updates `heartbeat_at` every 15 s. Ctrl+C finishes the current step, puts the run back in the queue and exits.
@@ -500,13 +507,16 @@ A backend task runs every minute:
 - **Stale heartbeat:** a running run with no heartbeat for 2 minutes is re-queued if it has attempts left, else failed (with `finish_session_if_complete`).
 - **Timeout:** a run started more than 15 minutes ago is failed with `timeout`.
 
+Built as `app/services/analysis_watchdog.py`, started with the backend (`ANALYSIS_WATCHDOG_ENABLED`, on by default); the rules live in `watchdog_runs` and `redispatch_queued_runs` (4.6). A re-queued run is spawned again at once with the Modal runner; with the local runner nothing is spawned, because the worker polls. A failing pass is logged once until one succeeds.
+
 ### 7.4 Getting ready to deploy
 
 Built now, so deployment later is configuration only:
 
 - Dockerfiles for the backend API (including LibreOffice and its Module 2 needs) and for the analysis pipeline.
 - Every setting from environment variables; no laptop paths; temporary files in the system temp folder.
-- `GET /api/health` reports database, R2, runner type and (for local) GPU status.
+- `GET /api/health` reports database, R2, runner type and (for local) GPU status. Built: `database` and `storage` are `{ok, ms}` (a 3-second probe each, the answer cached for 30 seconds so the public endpoint can't load either service), `analysis` is `{runner, environment}` for Modal or `{runner, gpu: {available, name, reason}}` for local, and `status` is `degraded` when the database or R2 doesn't answer (still 200). No keys, URLs or error text. `HEALTH_PROBES_ENABLED` turns the probes off.
+- Built: `backend/Dockerfile` (the API: Python 3.12 slim, LibreOffice Impress and fonts, `app/` only, a non-root user, a health check on `/api/health`) and `analysis/Dockerfile` (the pipeline; Modal builds it). Each has its own ignore file, so neither build ever receives `.env`, recordings or saved transcripts.
 
 The deployed setup, done before the final evaluation: backend on an Oracle Cloud Always Free VM (4 ARM cores, 24 GB), frontend on Cloudflare Pages, plus Supabase, R2 and Modal as above. The ARM VM runs the API and the scheduled tasks; it never runs the models.
 

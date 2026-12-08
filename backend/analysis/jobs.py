@@ -83,6 +83,10 @@ class JobClient:
         return self._rpc("end_run", {"p_id": run_id, "p_status": status, "p_error": error,
                                      "p_metrics": metrics or {}, "p_retryable": retryable})
 
+    def release_run(self, run_id: str) -> bool:
+        """Puts a running run back in the queue without using an attempt (worker shutdown)."""
+        return bool(self._rpc("release_run", {"p_id": run_id}))
+
     # -- rows ---------------------------------------------------------------
 
     def session_media(self, session_id: str) -> dict[str, Any]:

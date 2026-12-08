@@ -17,7 +17,7 @@ export const ACTIVE = new Set(['preparing_audio', 'uploading_audio', 'compressin
 const LINK_MARGIN_MS = 60_000;
 
 const INITIAL = {
-  status: 'idle', file: null, info: null, error: null, progress: null,
+  status: 'idle', file: null, info: null, error: null, errorData: null, progress: null,
   sessionId: null, analysisStarted: false, videoError: null,
 };
 
@@ -91,7 +91,7 @@ export function createUploadController({ api, put, createWorker, win = globalThi
     const stale = () => id !== runId;
     let created = null;
 
-    set({ status: 'preparing_audio', progress: 0, error: null, sessionId: null, analysisStarted: false, videoError: null });
+    set({ status: 'preparing_audio', progress: 0, error: null, errorData: null, sessionId: null, analysisStarted: false, videoError: null });
     try {
       const wav = await worker.run('audio', { file }, progressFor(id, 'preparing_audio'));
       if (stale()) return;
@@ -116,7 +116,8 @@ export function createUploadController({ api, put, createWorker, win = globalThi
       if (stale()) return;
       stopWorker();
       if (created) api.delete(`/api/recordings/${created.session_id}`).catch(() => {});
-      set({ status: 'error', error: codeOf(err), progress: null, sessionId: null });
+      // The body's extra fields too, e.g. resets_at on analysis_busy.
+      set({ status: 'error', error: codeOf(err), errorData: err?.data ?? null, progress: null, sessionId: null });
       return;
     }
 

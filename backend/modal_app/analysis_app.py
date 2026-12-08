@@ -77,22 +77,31 @@ bench_image = pipeline_image(" ".join(BENCH_MODELS))
 _warm: dict = {}
 
 
-def _job_parts():
-    """Kept for the life of the container, so a warm container skips the model load."""
-    if not _warm:
+def _jobs():
+    """The Supabase client: cheap, so a cold container can claim its run straight away."""
+    if "jobs" not in _warm:
         from analysis.config import AnalysisSettings
+        from analysis.jobs import JobClient
+
+        _warm["settings"] = AnalysisSettings.from_env()
+        _warm["jobs"] = JobClient.from_settings(_warm["settings"])
+    return _warm["jobs"]
+
+
+def _parts():
+    """Kept for the life of the container, so a warm container skips the warm-up and model load."""
+    if "transcriber" not in _warm:
         from analysis.hesitations import warm_up
-        from analysis.jobs import AudioStore, JobClient
+        from analysis.jobs import AudioStore
         from analysis.transcribe import Transcriber
         from analysis.vad import SileroVad
 
+        settings = _warm["settings"]
         warm_up()  # librosa's imports and pYIN compile overlap the model load
-        settings = AnalysisSettings.from_env()
-        _warm["jobs"] = JobClient.from_settings(settings)
         _warm["store"] = AudioStore(settings)
-        _warm["transcriber"] = Transcriber(settings.crisper_model, settings.crisper_backend, settings.device)
         _warm["vad"] = SileroVad()
-    return _warm["jobs"], _warm["store"], _warm["transcriber"], _warm["vad"]
+        _warm["transcriber"] = Transcriber(settings.crisper_model, settings.crisper_backend, settings.device)
+    return _warm["store"], _warm["transcriber"], _warm["vad"]
 
 
 @app.function(
@@ -102,11 +111,11 @@ def _job_parts():
 def analyze_session(run_id: str) -> str:
     import logging
 
-    from analysis.runner import run_claimed
+    from analysis.runner import claim_then_process
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
-    jobs, store, transcriber, vad = _job_parts()
-    return run_claimed(run_id, "modal", jobs=jobs, store=store, transcriber=transcriber, vad=vad)
+    # Claim first, then warm up (the watchdog re-spawns runs still queued after 2 minutes).
+    return claim_then_process(run_id, "modal", jobs=_jobs(), load_parts=_parts)
 
 
 # -- one local file, no database ---------------------------------------------------

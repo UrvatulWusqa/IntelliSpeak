@@ -39,6 +39,7 @@ const link = (name, type) => ({
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const RESETS = '2027-01-01T00:00:00Z';
 
 async function mockBackends(context, sent, opts = {}) {
   await context.route('**/*', async (route) => {
@@ -62,6 +63,11 @@ async function mockBackends(context, sent, opts = {}) {
     if (url.hostname === 'api.mock.test') {
       const path = url.pathname;
       sent.order.push(`${request.method()} ${path.replace(SESSION, ':id')}`);
+      if (path === '/api/analysis/usage') return json(opts.usage ?? { runner: 'modal', used: 3, limit: 120, resets_at: RESETS });
+      if (request.method() === 'POST' && path === '/api/recordings' && opts.busy) {
+        return json({ code: 'analysis_busy', detail: 'Analysis is paused until 1 January, when the monthly allowance resets.',
+          resets_at: RESETS }, 429);
+      }
       if (request.method() === 'POST' && path === '/api/recordings') {
         sent.create = request.postDataJSON();
         const ext = sent.create.compressed ? 'video.mp4' : `original.${{ 'video/quicktime': 'mov', 'video/webm': 'webm' }[sent.create.video_mime] ?? 'mp4'}`;
@@ -271,6 +277,41 @@ for (const [name, mime] of [['talk.mov', 'video/quicktime'], ['talk.webm', 'vide
   check(wav && wav.rate === 16000 && wav.channels === 1 && Math.abs(wav.seconds - 5) < 0.2, `${name}: audio extracted (${wav?.seconds?.toFixed(2)} s)`);
   check(!(await page.locator('.alert-warning').count()), `${name}: the video uploaded (${sent.create?.compressed ? 'compressed' : 'original'})`);
   check(!errors.length, `${name}: no page errors (${errors.join('; ')})`);
+  await context.close();
+}
+
+// The monthly allowance (spec 6.1): used up blocks the upload; a few left is a note;
+// the server's own 429 names the reset day.
+{
+  const { context, page, sent, errors } = await open({ width: 1366, height: 900 }, { usage: { runner: 'modal', used: 120, limit: 120, resets_at: RESETS } });
+  await page.goto(`${BASE}/upload`);
+  const paused = page.locator('.alert-warning', { hasText: 'Analysis is paused until 1 January, when the monthly allowance resets.' });
+  await paused.waitFor();
+  check(true, 'allowance used up: the page says when it resets');
+  await choose(page, 'talk.webm', 'video/webm');
+  await page.getByText('0:05 ·').waitFor();
+  await page.getByLabel(/I agree/).check();
+  check(await page.getByRole('button', { name: /Upload & analyze/ }).isDisabled(), 'allowance used up: Upload & analyze is disabled');
+  check(!sent.order.some((o) => o.startsWith('POST')), 'allowance used up: nothing is sent');
+  check(!errors.length, `allowance used up: no page errors (${errors.join('; ')})`);
+  await context.close();
+}
+{
+  const { context, page, sent, errors } = await open({ width: 1366, height: 900 },
+    { usage: { runner: 'modal', used: 115, limit: 120, resets_at: RESETS }, busy: true });
+  await page.goto(`${BASE}/upload`);
+  await page.locator('.alert-info', { hasText: '5 analyses left until 1 January.' }).waitFor();
+  check(true, 'allowance low: a note says how many are left');
+  await choose(page, 'talk.webm', 'video/webm');
+  await page.getByText('0:05 ·').waitFor();
+  await page.getByLabel(/I agree/).check();
+  await page.getByRole('button', { name: /Upload & analyze/ }).click();
+  const busy = page.locator('.alert-error', { hasText: 'Analysis is paused until 1 January, when the monthly allowance resets.' });
+  await busy.waitFor({ timeout: 60_000 });
+  check(true, 'server says busy: the error names the reset day');
+  check(!(await page.locator('.alert-info').count()), 'server says busy: the low note gives way to the error');
+  check(!sent.order.some((o) => o.includes('audio-complete')) && !sent.puts['audio.wav'], 'server says busy: nothing is uploaded');
+  check(!errors.length, `server says busy: no page errors (${errors.join('; ')})`);
   await context.close();
 }
 

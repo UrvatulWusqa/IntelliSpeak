@@ -10,10 +10,11 @@ import StageProgress from '../components/upload/StageProgress';
 import UploadDropzone from '../components/upload/UploadDropzone';
 import { useAuth } from '../context/AuthContext';
 import usePresentations from '../hooks/usePresentations';
+import useAnalysisUsage from '../hooks/useAnalysisUsage';
 import useRecordingUpload from '../hooks/useRecordingUpload';
 import { TITLE_MAX, titleFromName, titleProblem } from '../lib/media/recordingFile';
 import { ACTIVE } from '../lib/media/uploadController';
-import { uploadErrorMessage } from '../lib/media/uploadMessages';
+import { allowanceNotice, uploadErrorMessage } from '../lib/media/uploadMessages';
 
 // M7 Upload Recording (Module 4 spec 2.1, 8.2): choose a video, name it, agree
 // to it being stored, then Upload & analyze. The browser makes the WAV and the
@@ -28,6 +29,7 @@ export default function UploadPage() {
   const [titleTouched, setTitleTouched] = useState(false);
   const [presentationId, setPresentationId] = useState('');
   const [consent, setConsent] = useState(false);
+  const allowance = allowanceNotice(useAnalysisUsage());
 
   const { status, file, info, error } = upload;
   const active = ACTIVE.has(status);
@@ -64,7 +66,9 @@ export default function UploadPage() {
   };
 
   const titleError = titleTouched ? titleProblem(title) : null;
-  const canStart = (status === 'ready' || status === 'error') && Boolean(info) && !titleProblem(title) && consent;
+  const blocked = allowance?.kind === 'blocked';
+  const canStart = (status === 'ready' || status === 'error') && Boolean(info) && !titleProblem(title) && consent
+    && !blocked;
   const compressed = Boolean(info?.canCompress);
 
   return (
@@ -77,7 +81,12 @@ export default function UploadPage() {
         </p>
       </header>
 
-      {error && <Alert kind="error">{uploadErrorMessage(error)}</Alert>}
+      {error && <Alert kind="error">{uploadErrorMessage(error, upload.errorData)}</Alert>}
+      {/* This month's Modal allowance (spec 6.1): a note when few analyses are left, and no
+          upload once it's used up (the same message the server gives). */}
+      {allowance && status !== 'done' && !active && error !== 'analysis_busy' && (
+        <Alert kind={blocked ? 'warning' : 'info'}>{allowance.message}</Alert>
+      )}
 
       {!file && status !== 'done' && <UploadDropzone onFile={ctl.choose} describedBy="upload-privacy" />}
 

@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     # Optional: without them the Modal client uses the machine's `modal setup` profile.
     modal_token_id: str = ""
     modal_token_secret: str = ""
+    # Modal runs claimed this calendar month (UTC) before new uploads and retries get
+    # analysis_busy (spec 6.1). Unset: 120 in the dev environment, 150 otherwise.
+    modal_monthly_run_limit: int | None = None
+    # The minute task that re-spawns lost Modal runs and fails or re-queues stuck
+    # ones (spec 7.3). Off in tests.
+    analysis_watchdog_enabled: bool = True
+    # GET /api/health also checks the database and R2 (cached 30 s). Off in tests.
+    health_probes_enabled: bool = True
 
     cloudinary_cloud_name: str = ""
     cloudinary_api_key: str = ""
@@ -93,6 +101,12 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def modal_run_limit(self) -> int:
+        if self.modal_monthly_run_limit is not None:
+            return self.modal_monthly_run_limit
+        return 120 if self.modal_environment == "dev" else 150
 
     @property
     def r2_endpoint(self) -> str:

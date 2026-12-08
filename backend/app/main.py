@@ -11,6 +11,8 @@ from app.api.errors import register_error_handlers
 from app.api.routes import router
 from app.core.auth import SupabaseAuthMiddleware
 from app.core.config import get_settings
+from app.services.analysis_dispatch import get_dispatcher
+from app.services.analysis_watchdog import watchdog_forever
 from app.services.content import converter, importer
 from app.services.content.script_job import sweep_forever
 from app.services.llm.gemini_gateway import close_llm_gateway
@@ -30,6 +32,9 @@ async def lifespan(app: FastAPI):
         logger.warning("Supabase is not configured, so stuck script jobs won't be swept")
     if settings.import_cleanup_enabled and configured:
         tasks.append(asyncio.create_task(importer.housekeeping_forever(content_routes.get_content_store())))
+    if settings.analysis_watchdog_enabled and configured:
+        tasks.append(asyncio.create_task(watchdog_forever(recording_routes.get_recording_store(), get_dispatcher(),
+                                                          settings)))
     yield
     for task in tasks:
         task.cancel()
@@ -63,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_routes.router)
     app.include_router(content_routes.router)
     app.include_router(recording_routes.router)
+    app.include_router(recording_routes.usage_router)
     return app
 
 

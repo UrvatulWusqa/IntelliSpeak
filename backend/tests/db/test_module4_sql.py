@@ -495,3 +495,119 @@ def test_only_the_service_role_can_retry(db):
     session, _ = failed_session(db, user)
     with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
         db.conn.execute("select public.retry_session_runs(%s, %s)", (session, user))
+
+
+# -- Phase 8: usage, watchdog, redispatch, release (spec 6.1, 7.1, 7.3) ----------------------
+
+def usage(db, runner):
+    with db.as_role("service_role"):
+        return db.one("select public.analysis_usage_count(%s)", (runner,))
+
+
+def backdate_updated(db, runs, minutes=3):
+    """The updated_at trigger would overwrite a plain update, so skip triggers for this one."""
+    db.conn.execute("set session_replication_role = replica")
+    try:
+        db.all("update public.analysis_module_runs set updated_at = now() - make_interval(mins => %s) "
+               "where id = any(%s::uuid[]) returning id", (minutes, list(runs)))
+    finally:
+        db.conn.execute("set session_replication_role = origin")
+
+
+def watchdog(db, stale=120, timeout=900):
+    with db.as_role("service_role"):
+        return sorted((str(r[0]), r[1]) for r in db.all("select run_id, action from public.watchdog_runs(%s, %s)",
+                                                         (stale, timeout)))
+
+
+def test_every_claim_counts_toward_the_month_and_deleting_does_not_lower_it(db):
+    user = db.new_user()
+    base_modal, base_local = usage(db, "modal"), usage(db, "local")  # other tests' claims share the database
+    s1, s2 = upload_session(db, user), upload_session(db, user)
+    r1, r2 = new_run(db, s1, user), new_run(db, s2, user)
+    claim(db, r1, "modal")
+    end(db, r1, "failed", "internal_error")  # back in the queue
+    claim(db, r1, "modal")                   # the retry is a second GPU job
+    claim(db, r2, "local")
+    assert (usage(db, "modal") - base_modal, usage(db, "local") - base_local) == (2, 1)
+    assert claim(db, r2, "modal") == []      # already claimed: not counted again
+    assert usage(db, "modal") - base_modal == 2
+    db.one("delete from public.sessions where id = %s returning id", (s1,))
+    assert usage(db, "modal") - base_modal == 2
+    # claims from before this month don't count
+    db.one("update public.analysis_claims set claimed_at = date_trunc('month', now()) - interval '1 day' "
+           "where run_id = %s returning id", (r1,))
+    assert usage(db, "modal") - base_modal == 0
+
+
+def test_usage_is_server_only(db):
+    user = db.new_user()
+    with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.all("select * from public.analysis_claims")
+    with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.one("select public.analysis_usage_count('modal')")
+    for fn in ("public.watchdog_runs()", "public.redispatch_queued_runs()",
+               "public.release_run('00000000-0000-4000-8000-000000000000')"):
+        with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
+            db.all(f"select * from {fn}")
+
+
+def test_watchdog_requeues_a_silent_run_then_fails_it(db):
+    user = db.new_user()
+    session = upload_session(db, user)
+    run = new_run(db, session, user)
+    claim(db, run, "modal")
+    assert watchdog(db) == []  # heartbeat is fresh
+    db.one("update public.analysis_module_runs set heartbeat_at = now() - interval '3 minutes' where id = %s "
+           "returning id", (run,))
+    assert watchdog(db) == [(run, "requeued")]
+    assert run_state(db, run) == ("queued", 1, None, False)
+    assert session_state(db, session)[:3] == ("processing", 5, "Waiting to start")
+    claim(db, run, "modal")
+    db.one("update public.analysis_module_runs set heartbeat_at = now() - interval '3 minutes' where id = %s "
+           "returning id", (run,))
+    assert watchdog(db) == [(run, "failed")]
+    assert run_state(db, run) == ("failed", 2, "internal_error", True)
+    assert session_state(db, session)[0] == "failed"
+    assert [n[0] for n in notifications(db, user)] == ["analysis_failed"]
+
+
+def test_watchdog_fails_a_run_past_the_time_limit_with_timeout(db):
+    user = db.new_user()
+    session = upload_session(db, user)
+    run = new_run(db, session, user)
+    claim(db, run, "modal")
+    db.one("update public.analysis_module_runs set started_at = now() - interval '16 minutes' where id = %s "
+           "returning id", (run,))  # still heartbeating, but too long
+    assert watchdog(db) == [(run, "timed_out")]
+    assert run_state(db, run) == ("failed", 1, "timeout", True)
+    assert session_state(db, session)[0] == "failed"
+    assert watchdog(db) == []
+
+
+def test_redispatch_hands_out_old_queued_runs_once_per_period(db):
+    user = db.new_user()
+    ready, waiting = upload_session(db, user), upload_session(db, user, media_status="pending")
+    old, fresh, no_audio = new_run(db, ready, user), new_run(db, upload_session(db, user), user), new_run(db, waiting, user)
+    backdate_updated(db, [old, no_audio])
+    mine = {old, fresh, no_audio}  # other tests' runs share the database
+
+    def due():
+        with db.as_role("service_role"):
+            return [str(r[0]) for r in db.all("select * from public.redispatch_queued_runs(120, 500)")
+                    if str(r[0]) in mine]
+
+    assert due() == [old]  # not the fresh one, nor the one whose audio hasn't arrived
+    assert due() == []     # handed out: not again until another period passes
+
+
+def test_release_puts_a_run_back_without_using_an_attempt(db):
+    user = db.new_user()
+    session = upload_session(db, user)
+    run = new_run(db, session, user)
+    claim(db, run, "local")
+    with db.as_role("service_role"):
+        assert db.one("select public.release_run(%s)", (run,)) is True
+        assert db.one("select public.release_run(%s)", (run,)) is False  # no longer running
+    assert run_state(db, run) == ("queued", 0, None, False)
+    assert session_state(db, session)[:3] == ("processing", 5, "Waiting to start")

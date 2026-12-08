@@ -42,6 +42,14 @@ class PlaybackLink(BaseModel):
     kind: Literal["video", "audio"]
 
 
+class AnalysisUsage(BaseModel):
+    """This month's analyses; ``limit`` and ``resets_at`` are null for the local runner (no cap)."""
+    runner: Literal["modal", "local"]
+    used: int
+    limit: int | None
+    resets_at: datetime | None
+
+
 class RecordingCreated(BaseModel):
     session_id: UUID
     audio_upload: UploadLink

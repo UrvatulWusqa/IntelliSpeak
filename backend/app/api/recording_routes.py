@@ -13,13 +13,16 @@ from fastapi import APIRouter, Depends, Response, status
 from app.api import auth_routes
 from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
-from app.schemas.recordings import AudioQueued, PlaybackLink, RecordingCreate, RecordingCreated, UploadLink
+from app.schemas.recordings import AnalysisUsage, AudioQueued, PlaybackLink, RecordingCreate, RecordingCreated, UploadLink
 from app.services import recordings
 from app.services.analysis_dispatch import Dispatcher, get_dispatcher
 from app.services.r2 import RecordingStorage, get_storage
 from app.services.recordings import RecordingStore
 
 router = APIRouter(prefix="/api/recordings", tags=["recordings"])
+
+
+usage_router = APIRouter(prefix="/api/analysis", tags=["recordings"])
 
 
 def get_recording_store() -> RecordingStore:
@@ -112,3 +115,13 @@ async def delete_recording(
     """Cancel or delete (FR4.1.9): removes both R2 objects, then the session with its runs and results."""
     await recordings.delete(store, storage, user_id=user.id, session_id=str(session_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@usage_router.get("/usage", response_model=AnalysisUsage)
+async def analysis_usage(
+    user: AuthenticatedUser = Depends(get_current_user),
+    store: RecordingStore = Depends(get_recording_store),
+    settings: Settings = Depends(get_settings),
+):
+    """This month's analyses against the Modal allowance, for the Upload page (spec 5.1, 6.1)."""
+    return await recordings.usage(store, settings)

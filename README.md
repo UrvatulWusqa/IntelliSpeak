@@ -336,11 +336,46 @@ them and checks what arrived (`app/api/recording_routes.py`, `app/services/recor
 | `GET /api/recordings/{id}/playback` | A 1-hour viewing link for the report: the video, or the audio when no video was stored; 410 `recording_deleted` after retention |
 | `POST /api/recordings/{id}/retry` | Re-queues a failed or partial session's failed runs and starts them, while the audio is still stored |
 | `DELETE /api/recordings/{id}` | Deletes the R2 files, then the session (Cancel) |
+| `GET /api/analysis/usage` | This month's analyses against the Modal allowance (`{runner, used, limit, resets_at}`) |
 
 `audio-complete` starts the analysis with `ANALYSIS_RUNNER`: `modal` spawns the deployed
 `analyze_session` function in `MODAL_ENVIRONMENT` (deploy it first, see above), using the
 `python -m modal setup` profile or `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET`; `local` only queues the
 run for the local worker. The backend needs the object-only `R2_*` key in `.env`.
+
+#### Module 4 operations (Phase 8)
+
+- **Monthly allowance:** every Modal claim is logged in `analysis_claims`. Once this month's count
+  (UTC) reaches `MODAL_MONTHLY_RUN_LIMIT` (120 in `dev`, 150 in `main` unless set), new uploads and
+  retries get 429 `analysis_busy` with `resets_at`. The Upload page warns when 10 or fewer are left.
+  The local runner has no cap.
+- **Watchdog:** a backend task every minute (`ANALYSIS_WATCHDOG_ENABLED`). It fails runs older than
+  15 minutes with `timeout` and re-queues a run with no heartbeat for 2 minutes (or fails it after
+  its second attempt). With Modal it also re-spawns runs still queued after 2 minutes.
+- **Health:** `GET /api/health` adds `database` and `storage` (`{ok, ms}`, cached 30 s), `analysis`
+  (the runner, plus the Modal environment or the local GPU) and `status: "degraded"` when either
+  service doesn't answer.
+- **API image:** `docker build -t intellispeak-api backend` then
+  `docker run --env-file .env -p 8000:8000 intellispeak-api`. It contains LibreOffice and `app/`
+  only. `.env` is never copied in; pass settings at run time.
+
+#### Module 4 local analysis worker (optional fallback)
+
+When the month's Modal allowance runs out, or to work offline, analysis can run on the laptop's
+NVIDIA GPU (spec 7.1):
+
+1. In `backend/.venv`: install PyTorch's **CUDA** build (not the default CPU one), then the pipeline:
+   `pip install torch --index-url https://download.pytorch.org/whl/cu128` and
+   `pip install crisperwhisper==2.1.0 "transformers>=4.46,<5" librosa==1.0.1 soundfile onnxruntime`. You also need a
+   current NVIDIA driver, and the VAD model from step 4 above.
+2. Set `ANALYSIS_RUNNER=local` in `.env` and restart the backend. Uploads then queue runs instead of
+   spawning Modal.
+3. `python -m app.worker --check` checks the settings and GPU. `python -m app.worker` loads the model
+   once, then polls for runs every 2 s and runs one at a time.
+
+Ctrl+C finishes the current step, puts the run back in the queue and exits. Press it twice to quit
+at once; the watchdog re-queues that run after 2 minutes. Without a CUDA GPU the worker refuses to
+start, unless you set `ANALYSIS_DEVICE=cpu` on purpose (several times slower than real time).
 
 ### 5. Frontend
 

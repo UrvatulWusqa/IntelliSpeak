@@ -18,12 +18,39 @@ const MESSAGES = {
   upload_expired: 'The upload link expired. Please try again.',
   audio_invalid: 'We couldn’t read the audio from this video.',
   video_invalid: 'We couldn’t use this video file. Try an MP4, MOV or WebM video.',
-  analysis_busy: 'Analysis is paused until the monthly allowance resets.',
+  analysis_busy: ({ resets_at: resetsAt }) => (resetsAt
+    ? `Analysis is paused until ${formatResetDate(resetsAt)}, when the monthly allowance resets.`
+    : 'Analysis is paused until the monthly allowance resets.'),
   storage_unavailable: 'Uploads are unavailable right now. Try again in a minute.',
 };
 
-export function uploadErrorMessage(code, data = {}) {
-  return MESSAGES[code] ?? errorMessage({ code, data });
+export function uploadErrorMessage(code, data) {
+  const entry = MESSAGES[code];
+  if (typeof entry === 'function') return entry(data ?? {});
+  return entry ?? errorMessage({ code, data: data ?? {} });
+}
+
+// "1 January": the allowance resets at midnight UTC on the 1st, so the date is read in UTC.
+export function formatResetDate(resetsAt) {
+  return new Date(resetsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
+export const LOW_ALLOWANCE = 10; // warn when this many analyses or fewer are left this month
+
+// What the Upload page says about this month's analyses (GET /api/analysis/usage,
+// spec 6.1): nothing, a warning when few are left, or blocked when none are.
+// No cap (the local runner) or an unread count: nothing, and the server still checks.
+export function allowanceNotice(usage) {
+  if (!usage || usage.limit == null) return null;
+  const left = Math.max(0, usage.limit - usage.used);
+  if (left === 0) {
+    return { kind: 'blocked', message: uploadErrorMessage('analysis_busy', { resets_at: usage.resets_at }) };
+  }
+  if (left <= LOW_ALLOWANCE) {
+    const when = usage.resets_at ? ` until ${formatResetDate(usage.resets_at)}` : ' this month';
+    return { kind: 'low', message: `${left} ${left === 1 ? 'analysis' : 'analyses'} left${when}.` };
+  }
+  return null;
 }
 
 // Shown on the progress bar, with a percentage where one is known.

@@ -337,3 +337,36 @@ def test_audio_store_wraps_download_errors():
     assert store.download("usr/ses/audio.wav") == b"RIFF"
     with pytest.raises(JobStoreError, match="RuntimeError"):
         store.download("missing")
+
+
+# -- claim before warm-up (Modal) -------------------------------------------------------
+
+from analysis.runner import claim_then_process  # noqa: E402
+
+
+def test_the_run_is_claimed_before_the_parts_load():
+    jobs, order = FakeJobs(), []
+
+    def parts():
+        order.append([c[0] for c in jobs.calls])
+        return FakeStore(), FakeTranscriber(), FakeVad()
+
+    assert claim_then_process("run-1", "modal", jobs=jobs, load_parts=parts, heartbeat_s=60) == "done"
+    assert order == [["claim"]]
+
+
+def test_a_run_already_taken_never_loads_the_parts():
+    def parts():
+        raise AssertionError("loaded")
+
+    assert claim_then_process("run-1", "modal", jobs=FakeJobs(claim=None), load_parts=parts) == "not_claimed"
+
+
+def test_a_failed_setup_ends_the_run_as_retryable():
+    jobs = FakeJobs()
+
+    def parts():
+        raise RuntimeError("no VAD")
+
+    assert claim_then_process("run-1", "modal", jobs=jobs, load_parts=parts, heartbeat_s=60) == "queued"
+    assert jobs.calls[-1][:4] == ("end", "failed", "internal_error", True)

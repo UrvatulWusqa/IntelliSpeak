@@ -58,6 +58,7 @@ class RecordingStore(Protocol):
                                media_status: tuple[str, ...]) -> bool: ...
     async def queue_run(self, session_id: str, user_id: str, module: str) -> str: ...
     async def retry_runs(self, session_id: str, user_id: str) -> list[str]: ...
+    async def analysis_usage_count(self, runner: str) -> int: ...
     async def delete_recording(self, session_id: str, user_id: str) -> None: ...
 
 
@@ -132,12 +133,53 @@ def _video_rules(video_key: str) -> tuple[str, int]:
     return EXT_MIME[ext], VIDEO_MAX_COMPRESSED if name == "video" else VIDEO_MAX_ORIGINAL
 
 
+def month_resets_at(now: datetime | None = None) -> datetime:
+    """Midnight UTC on the first day of next month, when the Modal allowance starts again."""
+    now = now or datetime.now(timezone.utc)
+    year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+    return datetime(year, month, 1, tzinfo=timezone.utc)
+
+
+async def usage(store: RecordingStore, settings: Settings) -> dict[str, Any]:
+    """This month's analyses for the Upload page (GET /analysis/usage). The local runner has no cap."""
+    runner = settings.analysis_runner
+    try:
+        used = await store.analysis_usage_count(runner)
+    except SupabaseUnavailable as exc:
+        raise AppError(503, "service_unavailable") from exc
+    capped = runner == "modal"
+    return {"runner": runner, "used": used, "limit": settings.modal_run_limit if capped else None,
+            "resets_at": month_resets_at().isoformat() if capped else None}
+
+
+async def check_allowance(store: RecordingStore, settings: Settings) -> None:
+    """429 analysis_busy once this month's Modal runs reach the cap (spec 6.1). If the count
+    can't be read, the upload goes ahead (logged): the cap guards the budget, and a
+    database that is really down fails the next step anyway."""
+    if settings.analysis_runner != "modal":
+        return
+    try:
+        used = await store.analysis_usage_count("modal")
+    except SupabaseUnavailable as exc:
+        logger.warning("analysis allowance unreadable, allowing error=%s", type(exc).__name__)
+        return
+    if used < settings.modal_run_limit:
+        return
+    resets = month_resets_at()
+    wait = max(60, int((resets - datetime.now(timezone.utc)).total_seconds()))
+    logger.warning("analysis allowance reached used=%d limit=%d", used, settings.modal_run_limit)
+    raise AppError(429, "analysis_busy",
+                   f"Analysis is paused until {resets.day} {resets:%B}, when the monthly allowance resets.",
+                   extra={"resets_at": resets.isoformat()}, headers={"Retry-After": str(wait)})
+
+
 async def create(store: RecordingStore, storage: RecordingStorage, settings: Settings, *, user_id: str,
                  request: Any) -> dict[str, Any]:
     if not request.consent:
         raise AppError(422, "consent_required")
     if request.duration_s > MAX_SECONDS:
         raise AppError(422, "too_long")
+    await check_allowance(store, settings)
     presentation_id = str(request.presentation_id) if request.presentation_id else None
     try:
         if presentation_id and not await store.get_presentation(presentation_id, user_id):
@@ -311,6 +353,7 @@ async def retry(store: RecordingStore, dispatcher: Dispatcher, settings: Setting
         raise AppError(410, "recording_deleted", deleted_message(settings))
     if session["status"] not in ("failed", "partial_results"):
         raise AppError(409, "invalid_state")
+    await check_allowance(store, settings)
     try:
         run_ids = await store.retry_runs(session_id, user_id)
     except SupabaseUnavailable as exc:

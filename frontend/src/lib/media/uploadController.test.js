@@ -157,6 +157,16 @@ describe('upload and analyse', () => {
     expect(t.listeners.beforeunload).toBeUndefined();
   });
 
+  it('keeps the error body, so analysis_busy can name the reset day', async () => {
+    const busy = Object.assign(new Error(), { code: 'analysis_busy', data: { resets_at: '2027-01-01T00:00:00Z' } });
+    const t = setup({ post: { recordings: () => Promise.reject(busy) } });
+    await readyWith(t);
+    await t.ctl.start({ title: 'Talk' });
+    expect(t.ctl.getState()).toMatchObject({ status: 'error', error: 'analysis_busy',
+      errorData: { resets_at: '2027-01-01T00:00:00Z' } });
+    expect(t.api.delete).not.toHaveBeenCalled();
+  });
+
   it('can try again after an error', async () => {
     let fail = true;
     const t = setup({
