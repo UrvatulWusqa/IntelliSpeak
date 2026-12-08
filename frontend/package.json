@@ -11,6 +11,7 @@
     "check:editor-layout": "node e2e/editor-layout.mjs",
     "check:import": "node e2e/import-flow.mjs",
     "check:upload": "node e2e/upload-flow.mjs",
+    "check:report": "node e2e/report-flow.mjs",
     "check:flow": "node e2e/full-flow.mjs",
     "check:layout": "node e2e/layout-check.mjs",
     "check:live": "node e2e/live-run.mjs",

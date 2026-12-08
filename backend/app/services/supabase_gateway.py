@@ -739,7 +739,7 @@ class SupabaseGateway:
     # call is filtered by the owner and by session_type = upload.
 
     RECORDING_COLUMNS = ("id,user_id,title,status,media_status,audio_key,video_key,duration_seconds,"
-                         "audio_bytes,video_bytes,presentation_id")
+                         "audio_bytes,video_bytes,presentation_id,retention_expires_at")
 
     async def insert_session(self, row: dict[str, Any]) -> None:
         response = await self._request(
@@ -783,6 +783,11 @@ class SupabaseGateway:
         rows = response.json() or await self._select("analysis_module_runs", {
             "select": "id", "session_id": f"eq.{session_id}", "module": f"eq.{module}"})
         return str(rows[0]["id"])
+
+    async def retry_runs(self, session_id: str, user_id: str) -> list[str]:
+        """Re-queues the session's failed runs (Module 4 migration 20261214000000); their ids, or none."""
+        rows = await self._rpc("retry_session_runs", {"p_session": session_id, "p_user": user_id})
+        return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
 
     async def delete_recording(self, session_id: str, user_id: str) -> None:
         """Deletes the session; its runs, transcript and results go with it (cascade)."""

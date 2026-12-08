@@ -29,6 +29,19 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def test_retry_runs_calls_the_job_function():
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.content))
+        return httpx.Response(200, json=["run-1"])
+
+    assert run(make_gateway(handler).retry_runs("s1", "u1")) == ["run-1"]
+    assert seen[0][0] == "/rest/v1/rpc/retry_session_runs"
+    assert b'"p_session":"s1"' in seen[0][1].replace(b" ", b"")
+    assert run(make_gateway(lambda r: httpx.Response(200, json=[])).retry_runs("s1", "u1")) == []
+
+
 @pytest.mark.parametrize(
     ("status", "body", "expected"),
     [

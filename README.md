@@ -157,6 +157,11 @@ jobs: media, consent and retention columns on `sessions`, the `analysis_module_r
 (`claim_run`, `claim_next_run`, `heartbeat_run`, `set_run_progress`, `end_run`,
 `finish_session_if_complete`). It also stops the browser from creating sessions directly.
 
+The twelfth migration (`20261213000000_module4_overall_score.sql`) makes
+`finish_session_if_complete` fill `sessions.overall_score` from the speech result until Module 8
+adds the overall one. The thirteenth (`20261214000000_module4_retry.sql`) adds `retry_session_runs`,
+which puts a failed session's runs back in the queue for the report's Retry button.
+
 > Email sign-in returns "temporarily unavailable" until the second migration is applied. This is
 > deliberate: the backend fails closed instead of skipping the lockout.
 
@@ -328,6 +333,8 @@ them and checks what arrived (`app/api/recording_routes.py`, `app/services/recor
 | `POST /api/recordings/{id}/audio-complete` | Checks the WAV (size, type, 16 kHz mono 16-bit header, length), queues the speech run and starts it |
 | `POST /api/recordings/{id}/video-link` | A fresh video link, for compression that outlasts the first one |
 | `POST /api/recordings/{id}/video-complete` | Checks the video (size, type) and marks the media ready |
+| `GET /api/recordings/{id}/playback` | A 1-hour viewing link for the report: the video, or the audio when no video was stored; 410 `recording_deleted` after retention |
+| `POST /api/recordings/{id}/retry` | Re-queues a failed or partial session's failed runs and starts them, while the audio is still stored |
 | `DELETE /api/recordings/{id}` | Deletes the R2 files, then the session (Cancel) |
 
 `audio-complete` starts the analysis with `ANALYSIS_RUNNER`: `modal` spawns the deployed
@@ -355,6 +362,7 @@ installed Microsoft Edge:
 | `npm run check:editor-layout` | The editor and its AI chat drawer at six sizes | Mocked |
 | `npm run check:import` | The import page and imported decks | Mocked |
 | `npm run check:upload` | The Upload page: refused files, MP4/MOV/WebM converted in Edge (WAV and 720p copy), leaving mid-upload, Cancel, at 1366 and 390 px | Mocked |
+| `npm run check:report` | The report page: Speech & Voice tab with sample results at 1366 and 390 px, tabs by keyboard and URL, playback from an observation, a deleted recording, live progress through a mocked Realtime socket, Retry, not found, `/reports` and the Dashboard links | Mocked |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
 | `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
 
@@ -367,7 +375,7 @@ VITE_SUPABASE_URL=https://mock.supabase.test VITE_SUPABASE_ANON_KEY=mock \
 
 Screenshots go to `frontend/e2e/screenshots/` (not committed).
 
-`check:upload` needs its test videos first (a synthetic colour pattern and tone, git-ignored):
+`check:upload` and `check:report` need the test videos first (a synthetic colour pattern and tone, git-ignored):
 `backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py`.
 
 `npm run check:live` needs every migration applied. It starts its own backend on port 8010 with

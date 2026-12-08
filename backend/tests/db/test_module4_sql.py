@@ -441,3 +441,57 @@ def test_end_run_checks_its_arguments(db):
         end(db, "00000000-0000-0000-0000-000000000000")
     end(db, run, metrics=[1, 2])  # not an object: stored as {}
     assert db.one("select metrics_ms from public.analysis_module_runs where id = %s", (run,)) == {}
+
+
+# -- retry (Phase 7) ------------------------------------------------------------------
+
+def retry(db, session, user):
+    with db.as_role("service_role"):
+        return [str(r[0]) for r in db.all("select * from public.retry_session_runs(%s, %s)", (session, user))]
+
+
+def failed_session(db, user, error="no_speech", media_status="ready"):
+    session = upload_session(db, user, media_status="audio_ready")
+    run = new_run(db, session, user)
+    claim(db, run)
+    save_result(db, session, user, status="failed", score=None)
+    end(db, run, "failed", error, retryable=False)
+    db.conn.execute("update public.sessions set media_status = %s where id = %s", (media_status, session))
+    return session, run
+
+
+def test_retry_requeues_a_failed_run_and_reopens_the_session(db):
+    user = db.new_user()
+    session, run = failed_session(db, user)
+    assert retry(db, session, user) == [run]
+    assert run_state(db, run) == ("queued", 0, None, False)
+    assert session_state(db, session) == ("processing", 5, "Waiting to start", False)
+    assert db.one("select count(*) from public.analysis_results where session_id = %s", (session,)) == 0
+    # it runs again normally and can finish
+    assert len(claim(db, run)) == 1
+    save_result(db, session, user, score=66)
+    assert end(db, run) == "done"
+    assert session_state(db, session)[0] == "report_ready" and overall(db, session) == 66
+    assert [n[0] for n in notifications(db, user)] == ["analysis_failed", "report_ready"]
+
+
+def test_retry_needs_the_audio_a_finished_session_and_the_owner(db):
+    user, other = db.new_user(), db.new_user()
+    deleted, _ = failed_session(db, user, media_status="deleted")
+    assert retry(db, deleted, user) == []
+    session, run = failed_session(db, user)
+    assert retry(db, session, other) == []
+    assert retry(db, session, user) == [run]
+    assert retry(db, session, user) == []  # now processing, nothing to retry
+    done = upload_session(db, user)
+    done_run = new_run(db, done, user)
+    claim(db, done_run)
+    end(db, done_run)
+    assert retry(db, done, user) == []
+
+
+def test_only_the_service_role_can_retry(db):
+    user = db.new_user()
+    session, _ = failed_session(db, user)
+    with db.as_user(user), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.conn.execute("select public.retry_session_runs(%s, %s)", (session, user))

@@ -36,6 +36,12 @@ class UploadLink(BaseModel):
     expires_at: datetime
 
 
+class PlaybackLink(BaseModel):
+    url: str
+    expires_at: datetime
+    kind: Literal["video", "audio"]
+
+
 class RecordingCreated(BaseModel):
     session_id: UUID
     audio_upload: UploadLink

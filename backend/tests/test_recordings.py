@@ -1,8 +1,8 @@
-"""Module 4 recording API (spec 5.1, 5.2): create, audio-complete, video-complete, delete."""
+"""Module 4 recording API (spec 5.1, 5.2): create, audio-complete, video-complete, playback, retry, delete."""
 
 import asyncio
 import struct
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -32,6 +32,7 @@ def wav_header(seconds=60.0, channels=1, rate=16_000, bits=16, list_chunk=False,
 class Store:
     def __init__(self, down=False):
         self.sessions, self.runs, self.down = {}, {}, down
+        self.retried, self.retry_ok = [], True
         self.decks = {(DECK, USER)}
 
     def _check(self):
@@ -61,6 +62,11 @@ class Store:
     async def queue_run(self, session_id, user_id, module):
         return self.runs.setdefault((session_id, module), f"run-{len(self.runs) + 1}")
 
+    async def retry_runs(self, session_id, user_id):
+        self._check()
+        self.retried.append(session_id)
+        return [run for (sid, _), run in self.runs.items() if sid == session_id] if self.retry_ok else []
+
     async def delete_recording(self, session_id, user_id):
         self.sessions.pop(session_id, None)
 
@@ -75,6 +81,12 @@ class Storage:
         self.signed.append((key, content_type, expires_s))
         return {"url": f"https://r2.test/{key}?sig=1", "method": "PUT", "headers": {"Content-Type": content_type},
                 "expires_at": datetime(2026, 12, 8, tzinfo=timezone.utc)}
+
+    async def presign_get(self, key, expires_s):
+        if self.down:
+            raise StorageUnavailable("down")
+        self.signed.append((key, "GET", expires_s))
+        return {"url": f"https://r2.test/{key}?get=1", "expires_at": datetime(2026, 12, 9, tzinfo=timezone.utc)}
 
     def put(self, key, content_type, data=b"", size=None):
         self.objects[key] = {"content_type": content_type, "data": data, "size": len(data) if size is None else size}
@@ -351,6 +363,74 @@ def test_delete_keeps_the_session_when_r2_is_down(api):
     assert sid in store.sessions
 
 
+# -- playback and retry ---------------------------------------------------------------------
+
+def finished(client, store, storage, media_status="ready", status="report_ready", **fields):
+    sid = ready_for_video(client, store, storage)
+    store.sessions[sid].update(media_status=media_status, status=status, **fields)
+    return sid
+
+
+def test_playback_gives_a_one_hour_video_link(api):
+    client, store, storage, _, _ = api
+    sid = finished(client, store, storage)
+    res = client.get(f"/api/recordings/{sid}/playback")
+    assert res.status_code == 200
+    assert res.json()["kind"] == "video" and res.json()["url"].endswith("video.mp4?get=1")
+    assert storage.signed[-1] == (store.sessions[sid]["video_key"], "GET", 3600)
+
+
+def test_playback_falls_back_to_the_audio_without_a_video(api):
+    client, store, storage, _, _ = api
+    sid = finished(client, store, storage, media_status="audio_ready")
+    assert client.get(f"/api/recordings/{sid}/playback").json()["kind"] == "audio"
+
+
+@pytest.mark.parametrize("fields", [
+    {"media_status": "deleted"},
+    {"retention_expires_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()},
+])
+def test_playback_after_retention_is_gone(api, fields):
+    client, store, storage, _, _ = api
+    sid = finished(client, store, storage, **fields)
+    res = client.get(f"/api/recordings/{sid}/playback")
+    assert res.status_code == 410 and res.json()["code"] == "recording_deleted"
+    assert "deleted after 14 days" in res.json()["detail"]
+
+
+def test_playback_errors(api):
+    client, store, storage, _, state = api
+    pending = create(client).json()["session_id"]
+    assert client.get(f"/api/recordings/{pending}/playback").json()["code"] == "invalid_state"
+    sid = finished(client, store, storage)
+    storage.down = True
+    assert client.get(f"/api/recordings/{sid}/playback").json()["code"] == "storage_unavailable"
+    state["user"] = OTHER
+    assert client.get(f"/api/recordings/{sid}/playback").status_code == 404
+
+
+def test_retry_requeues_and_dispatches_a_failed_session(api):
+    client, store, storage, dispatcher, _ = api
+    sid = finished(client, store, storage, status="failed")
+    dispatcher.runs.clear()
+    res = client.post(f"/api/recordings/{sid}/retry")
+    assert res.status_code == 202 and res.json() == {"analysis_status": "queued"}
+    assert store.retried == [sid] and dispatcher.runs == [store.runs[(sid, "speech")]]
+
+
+def test_retry_refusals(api):
+    client, store, storage, dispatcher, _ = api
+    ready = finished(client, store, storage)
+    assert client.post(f"/api/recordings/{ready}/retry").json()["code"] == "invalid_state"
+    gone = finished(client, store, storage, status="failed", media_status="deleted")
+    assert client.post(f"/api/recordings/{gone}/retry").status_code == 410
+    raced = finished(client, store, storage, status="partial_results")
+    store.retry_ok = False
+    assert client.post(f"/api/recordings/{raced}/retry").json()["code"] == "invalid_state"
+    store.down = True
+    assert client.post(f"/api/recordings/{raced}/retry").status_code == 503
+
+
 # -- WAV header and real presigning -------------------------------------------------------
 
 def test_wav_header_parsing():
@@ -376,6 +456,15 @@ def test_presigned_put_is_locked_to_key_and_content_type():
     assert query["X-Amz-Expires"] == ["900"]
     assert "content-type" in query["X-Amz-SignedHeaders"][0].split(";")
     assert link["headers"] == {"Content-Type": "audio/wav"}
+
+
+def test_presigned_get_is_for_one_key():
+    settings = config.Settings(r2_account_id="acct", r2_access_key_id="key", r2_secret_access_key="secret",
+                               r2_bucket="bucket")
+    link = asyncio.run(R2Storage(settings).presign_get("u/s/video.mp4", 3600))
+    url = urlparse(link["url"])
+    assert url.path == "/bucket/u/s/video.mp4" and parse_qs(url.query)["X-Amz-Expires"] == ["3600"]
+    assert link["expires_at"] > datetime.now(timezone.utc) + timedelta(minutes=59)
 
 
 def test_storage_without_keys_is_unavailable():

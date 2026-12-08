@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Response, status
 from app.api import auth_routes
 from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
-from app.schemas.recordings import AudioQueued, RecordingCreate, RecordingCreated, UploadLink
+from app.schemas.recordings import AudioQueued, PlaybackLink, RecordingCreate, RecordingCreated, UploadLink
 from app.services import recordings
 from app.services.analysis_dispatch import Dispatcher, get_dispatcher
 from app.services.r2 import RecordingStorage, get_storage
@@ -75,6 +75,31 @@ async def video_complete(
     """Checks the uploaded video and marks the recording's media ready (spec 5.2)."""
     await recordings.video_complete(store, storage, user_id=user.id, session_id=str(session_id))
     return Response(status_code=status.HTTP_200_OK)
+
+
+@router.get("/{session_id}/playback", response_model=PlaybackLink)
+async def playback(
+    session_id: UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    store: RecordingStore = Depends(get_recording_store),
+    storage: RecordingStorage = Depends(get_storage),
+    settings: Settings = Depends(get_settings),
+):
+    """A one-hour viewing link for the report's player (FR4.6.5): the video, or the audio if the video
+    never arrived. 410 recording_deleted after retention (FR4.7.2)."""
+    return await recordings.playback(store, storage, settings, user_id=user.id, session_id=str(session_id))
+
+
+@router.post("/{session_id}/retry", response_model=AudioQueued, status_code=status.HTTP_202_ACCEPTED)
+async def retry(
+    session_id: UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    store: RecordingStore = Depends(get_recording_store),
+    dispatcher: Dispatcher = Depends(get_dispatcher),
+    settings: Settings = Depends(get_settings),
+):
+    """Analyses a failed or partial recording again, while its audio is still stored (spec 8.3)."""
+    return await recordings.retry(store, dispatcher, settings, user_id=user.id, session_id=str(session_id))
 
 
 @router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

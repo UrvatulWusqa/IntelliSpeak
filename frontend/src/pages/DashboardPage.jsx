@@ -252,7 +252,7 @@ export default function DashboardPage() {
                 {view.active.map((s) => (
                   <li key={s.id}>
                     <div className="row-between tight">
-                      <strong>{s.title}</strong>
+                      <Link to={`/reports/${s.id}`} className="job-title">{s.title}</Link>
                       <StatusBadge status={s.status} />
                     </div>
                     <span className="small muted">{s.progress_label || 'Queued'}</span>
@@ -328,7 +328,9 @@ export default function DashboardPage() {
                       {COMPLETED.has(s.status) ? (
                         <Link to={`/reports/${s.id}`}>Open report</Link>
                       ) : s.status === 'processing' ? (
-                        <span className="muted small"><RefreshCw size={12} aria-hidden="true" /> In progress</span>
+                        <Link to={`/reports/${s.id}`} className="small"><RefreshCw size={12} aria-hidden="true" /> In progress</Link>
+                      ) : s.status === 'failed' ? (
+                        <Link to={`/reports/${s.id}`}>View details</Link>
                       ) : (
                         <span className="muted small">–</span>
                       )}

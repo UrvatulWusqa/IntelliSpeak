@@ -26,6 +26,7 @@ class StorageUnavailable(Exception):
 
 class RecordingStorage(Protocol):
     async def presign_put(self, key: str, content_type: str, expires_s: int) -> dict[str, Any]: ...
+    async def presign_get(self, key: str, expires_s: int) -> dict[str, Any]: ...
     async def head(self, key: str) -> dict[str, Any] | None: ...
     async def read_range(self, key: str, start: int, end: int) -> bytes: ...
     async def delete(self, keys: list[str]) -> None: ...
@@ -72,6 +73,15 @@ class R2Storage:
         url = await self._call(sign)
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_s)
         return {"url": url, "method": "PUT", "headers": {"Content-Type": content_type}, "expires_at": expires_at}
+
+    async def presign_get(self, key: str, expires_s: int) -> dict[str, Any]:
+        """A viewing link for playback (spec 5.1): GET only, for one key."""
+        def sign() -> str:
+            return self.client.generate_presigned_url(
+                "get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=expires_s, HttpMethod="GET")
+
+        url = await self._call(sign)
+        return {"url": url, "expires_at": datetime.now(timezone.utc) + timedelta(seconds=expires_s)}
 
     async def head(self, key: str) -> dict[str, Any] | None:
         def head() -> dict[str, Any] | None:

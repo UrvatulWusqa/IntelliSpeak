@@ -122,8 +122,9 @@ export default function UploadPage() {
           <div>
             <h2>Your recording is being analysed</h2>
             <p className="muted">
-              Follow its progress under Active analysis on the Dashboard. We’ll send a notification when the report
-              is ready.
+              Follow its progress under Active analysis on the Dashboard, or
+              {' '}{upload.sessionId ? <Link to={`/reports/${upload.sessionId}`}>open the report page</Link> : 'on the report page'}.
+              {' '}We’ll send a notification when the report is ready.
             </p>
             {upload.videoError && (
               <Alert kind="warning">

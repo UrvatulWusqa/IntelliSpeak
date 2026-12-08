@@ -7,6 +7,8 @@
    still uploading.
 3. ``video_complete``: checks the video and marks the media ready.
 4. ``delete``: removes both objects, then the session (Cancel, or delete).
+5. ``playback``: a one-hour viewing link for the report, video if stored, else audio.
+6. ``retry``: re-queues failed runs while the audio is still stored.
 
 A file that fails a check is deleted from R2 straight away. Logs carry ids,
 sizes and error codes only.
@@ -30,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 MAX_SECONDS = 600
 UPLOAD_LINK_S = 15 * 60
+PLAYBACK_LINK_S = 60 * 60
 SAMPLE_RATE = 16_000
 AUDIO_MAX_BYTES = 20 * 1024 * 1024          # 10 min of 16 kHz 16-bit mono is 19.2 MB
 VIDEO_MAX_COMPRESSED = 110 * 1024 * 1024     # 720p H.264 from the browser
@@ -54,7 +57,13 @@ class RecordingStore(Protocol):
     async def update_recording(self, session_id: str, user_id: str, fields: dict[str, Any], *,
                                media_status: tuple[str, ...]) -> bool: ...
     async def queue_run(self, session_id: str, user_id: str, module: str) -> str: ...
+    async def retry_runs(self, session_id: str, user_id: str) -> list[str]: ...
     async def delete_recording(self, session_id: str, user_id: str) -> None: ...
+
+
+def deleted_message(settings: Settings) -> str:
+    return (f"This recording was deleted after {settings.recording_retention_days} days. "
+            "Your scores and report are kept.")
 
 
 def consent_text(settings: Settings) -> str:
@@ -261,6 +270,57 @@ async def video_complete(store: RecordingStore, storage: RecordingStorage, *, us
     if not moved:
         raise AppError(409, "invalid_state")
     logger.info("video accepted session=%s bytes=%d", session_id, head["size"])
+
+
+def _media_gone(session: dict[str, Any]) -> bool:
+    """Deleted by the retention task, or past its date and about to be."""
+    if session.get("media_status") == "deleted":
+        return True
+    expires = session.get("retention_expires_at")
+    if not expires:
+        return False
+    try:
+        when = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return when <= datetime.now(timezone.utc)
+
+
+async def playback(store: RecordingStore, storage: RecordingStorage, settings: Settings, *, user_id: str,
+                   session_id: str) -> dict[str, Any]:
+    session = await _recording(store, session_id, user_id)
+    if _media_gone(session):
+        raise AppError(410, "recording_deleted", deleted_message(settings))
+    if session["media_status"] == "ready":
+        key, kind = session["video_key"], "video"
+    elif session["media_status"] == "audio_ready":  # the video never arrived: play the audio (spec 11.1)
+        key, kind = session["audio_key"], "audio"
+    else:
+        raise AppError(409, "invalid_state")
+    try:
+        link = await storage.presign_get(key, PLAYBACK_LINK_S)
+    except StorageUnavailable as exc:
+        raise AppError(503, "storage_unavailable") from exc
+    return {**link, "kind": kind}
+
+
+async def retry(store: RecordingStore, dispatcher: Dispatcher, settings: Settings, *, user_id: str,
+                session_id: str) -> dict[str, str]:
+    session = await _recording(store, session_id, user_id)
+    if _media_gone(session):
+        raise AppError(410, "recording_deleted", deleted_message(settings))
+    if session["status"] not in ("failed", "partial_results"):
+        raise AppError(409, "invalid_state")
+    try:
+        run_ids = await store.retry_runs(session_id, user_id)
+    except SupabaseUnavailable as exc:
+        raise AppError(503, "service_unavailable") from exc
+    if not run_ids:
+        raise AppError(409, "invalid_state")
+    for run_id in run_ids:
+        await dispatcher.dispatch(run_id)
+    logger.info("analysis retried session=%s runs=%d", session_id, len(run_ids))
+    return {"analysis_status": "queued"}
 
 
 async def delete(store: RecordingStore, storage: RecordingStorage, *, user_id: str, session_id: str) -> None:
