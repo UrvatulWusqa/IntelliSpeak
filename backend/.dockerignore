@@ -1,0 +1,15 @@
+# Only requirements.txt and app/ go into the API image (see Dockerfile).
+# Never send secrets, recordings or local tools to a build.
+.env
+.env.*
+**/.env
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+samples/
+tests/
+scripts/
+modal_app/
+analysis/
+*.log

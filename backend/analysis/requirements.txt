@@ -1,0 +1,12 @@
+# Analysis pipeline runtime: the Modal image (Dockerfile) and, later, the local
+# GPU worker. The Dockerfile installs a CPU build of torch first; torch and
+# transformers are only used once, to convert the weights for CTranslate2 at
+# build time. Linux x86_64 only (ctranslate2-crisperwhisper has Linux wheels).
+crisperwhisper[ct2,convert]==2.1.0
+ctranslate2-crisperwhisper==4.7.1.post4
+transformers>=4.46,<5
+soundfile==0.14.0
+numpy==2.5.5
+httpx==0.27.2
+boto3==1.44.19
+nvidia-ml-py==13.615.71

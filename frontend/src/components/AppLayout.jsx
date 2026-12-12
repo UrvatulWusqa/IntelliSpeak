@@ -8,6 +8,7 @@ import Logo from './Logo';
 import NotificationBell from './NotificationBell';
 import CooldownIndicator, { CooldownProvider, formatHHMM, useCooldown } from './CooldownIndicator';
 import { PageMetaContext } from './PageMeta';
+import UploadIndicator from './upload/UploadIndicator';
 
 // FR2.7.1, UI-3.3: Start practice is on every screen but locked during a cooldown.
 function StartPracticeButton() {
@@ -152,6 +153,7 @@ function Header({ title, breadcrumb, profile, user, onSignOut }) {
         </ol>
       </nav>
       <div className="topbar-actions">
+        <UploadIndicator />
         <CooldownIndicator />
         <NotificationBell userId={user?.id} />
         <AccountMenu profile={profile} user={user} onSignOut={onSignOut} />

@@ -1,0 +1,5 @@
+# Pipeline packages installed after the model layers in analysis/Dockerfile, so
+# adding one doesn't rebuild the CrisperWhisper weights. Install both files for
+# a local worker: pip install -r analysis/requirements.txt -r analysis/requirements-late.txt
+onnxruntime==1.32.0
+librosa==1.0.1

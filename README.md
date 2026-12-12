@@ -33,6 +33,10 @@ backend/               FastAPI service
   app/services/llm/    Gemini gateway and the fake used in tests and demo mode
   app/services/content/  Timing maths and daily AI limits
   tests/               pytest suite (tests/db: migration tests on a throwaway Postgres)
+  analysis/            Module 4 speech pipeline (runs on Modal or a local GPU), its Dockerfile and dev tools
+  modal_app/           Modal app: analyze_session job, analyze_file and the model benchmark
+  scripts/r2_setup.py  One-off R2 bucket CORS and lifecycle setup
+  samples/             Your own test recordings (git-ignored)
 shared/                Data shared by the backend and the frontend (timing cases, slide-design themes)
 supabase/migrations/   SQL schema, applied in filename order
 .env.example           Every environment variable the project uses
@@ -68,6 +72,9 @@ Module 1 (User Registration, Profile and Personalization) covers mockups M1, M2 
 
 ## Setup
 
+Just want to run it? [RUNNING.md](RUNNING.md) is a short step-by-step guide with a troubleshooting
+table. The steps below are the full setup, including a new Supabase project.
+
 ### 1. Environment variables
 
 ```bash
@@ -87,10 +94,22 @@ read this one file. Never commit `.env`; it is git-ignored.
 
 ### 2. Database
 
-Apply every file in `supabase/migrations/` **in filename order**:
+Apply every file in `supabase/migrations/` **in filename order**, preferably with the Supabase CLI:
 
-- **Dashboard:** open **SQL Editor**, paste each file's contents and run it.
-- **Supabase CLI:** `supabase link --project-ref <your-ref>` then `supabase db push`.
+```bash
+supabase link --project-ref <your-ref>   # once
+supabase db push --dry-run               # lists the migrations that will run
+supabase db push
+```
+
+`db push` records each migration in the project's migration history, so it only ever runs new ones.
+If you apply a migration in the Dashboard's **SQL Editor** instead, record it afterwards, or the next
+`db push` will try to run it again:
+
+```bash
+supabase migration repair --status applied <version>   # e.g. 20261212000000
+supabase db push --dry-run                             # should report "Remote database is up to date"
+```
 
 This creates the tables, turns on RLS, adds the lockout functions (callable only by the service role),
 creates the notifications table and enables Realtime for notifications and sessions.
@@ -131,6 +150,17 @@ The tenth migration (`20261211000000_module2_coaching.sql`) adds coaching: the s
 functions `save_focus_areas` (stores the ranked focus areas and assigns 3 exercises to each new
 one) and `assign_more_exercises` ("Get 3 more"). Until it is applied, the Exercises page shows
 "IntelliSpeak can't reach its database right now".
+
+The eleventh migration (`20261212000000_module4_speech.sql`) adds Module 4's recordings and analysis
+jobs: media, consent and retention columns on `sessions`, the `analysis_module_runs` and
+`transcripts` tables, `analysis_results.scoring_version`, and the service-role job functions
+(`claim_run`, `claim_next_run`, `heartbeat_run`, `set_run_progress`, `end_run`,
+`finish_session_if_complete`). It also stops the browser from creating sessions directly.
+
+The twelfth migration (`20261213000000_module4_overall_score.sql`) makes
+`finish_session_if_complete` fill `sessions.overall_score` from the speech result until Module 8
+adds the overall one. The thirteenth (`20261214000000_module4_retry.sql`) adds `retry_session_runs`,
+which puts a failed session's runs back in the queue for the report's Retry button.
 
 > Email sign-in returns "temporarily unavailable" until the second migration is applied. This is
 > deliberate: the backend fails closed instead of skipping the lockout.
@@ -233,6 +263,144 @@ and figures that aren't in the brief; a person then reads each script for readab
 transitions. Nothing is saved to Supabase, but the requests do count against the free plan's daily
 Gemini limit, so run it at most once a day. `pytest` covers the harness itself with recorded replies.
 
+#### Module 4 analysis (Modal, development)
+
+Speech analysis runs on [Modal](https://modal.com) (a T4 GPU); the backend and frontend stay on the
+laptop. Everything below runs from `backend/` with the dev requirements installed
+(`pip install -r requirements-dev.txt`).
+
+1. **Modal:** `python -m modal setup` once, then use the `dev` environment for everything while
+   developing (`main` is for the deployed app). Create the two secrets in each environment from
+   your `.env` values: `intellispeak-supabase` (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) and
+   `intellispeak-r2` (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`: the
+   object-only key, never the admin one). Use `--from-json` with a temporary file so keys never go
+   on the command line, then delete the file.
+2. **R2 bucket (once):** with an R2 admin token in `R2_ADMIN_ACCESS_KEY_ID` /
+   `R2_ADMIN_SECRET_ACCESS_KEY`, run `python scripts/r2_setup.py --dry-run`, then without
+   `--dry-run`. It sets CORS for `CORS_ORIGINS` and deletes objects after 15 days. Delete the admin
+   token afterwards.
+3. **Test clips:** put recordings in `backend/samples/` (git-ignored) and convert them to the WAV
+   the browser will upload: `python -m analysis.dev.to_wav samples/talk.mp4`.
+4. **VAD model on the laptop (once):** the quality check (spec 6.3) uses Silero VAD through
+   onnxruntime. The image fetches it at build time; for tests and `replay` on the laptop run
+   `python analysis/dev/fetch_models.py --vad analysis/dev/models/silero_vad.onnx` (git-ignored,
+   checked by hash). Tests that need it are skipped without it.
+5. **Commands** (each takes `--env dev`):
+
+```bash
+python -m modal deploy --env dev modal_app/analysis_app.py     # the job function the backend spawns
+python -m modal serve  --env dev modal_app/analysis_app.py     # reloads on code changes
+python -m modal run    --env dev modal_app/analysis_app.py::analyze_file --path samples/talk.wav --save-transcript
+python -m modal run    --env dev modal_app/analysis_app.py::benchmark   # spec 10.3, writes docs/module-4/benchmark-results.md
+python -m modal run    --env dev modal_app/analysis_app.py::pad_check   # leading-silence test, docs/module-4/padding-test.md
+python -m analysis.dev.replay talk                             # CPU only: quality check, measures, voice, score and feedback
+python -m analysis.dev.replay talk --events                    # plus timestamped events and observation texts (local only)
+python -m analysis.dev.replay talk --level advanced --full     # recommendations for another level, long texts
+```
+
+Modal's free credit is small, so use 1- to 2-minute clips, save transcripts once and work on the
+metrics with `replay`, which costs nothing. Saved transcripts (`analysis/dev/transcripts/*.json`)
+contain real speech and are git-ignored. The first `modal run` builds the image from
+`analysis/Dockerfile` (models are downloaded and converted then); later code changes don't rebuild it,
+but any change to the Dockerfile or its two requirements files rebuilds the whole image (a few minutes
+of build time), so batch those changes.
+
+What a run does (spec 6.1): download the WAV, the quality check (speech share and length, loudness,
+clipping, noise), transcription, then the speech measures (spec 6.5 to 6.7, 6.9: fillers split into
+certain and likely, repeats, false starts, pauses, pace, the pace chart, pace consistency and possible
+hesitations), then pitch and loudness (6.8: pitch variation in Hz, pitch range in semitones, loudness
+variation in dB, and the windows the observations use), then the score and feedback (6.10 to 6.12:
+four subscores and the score, observations, a two-sentence summary, strengths and up to three
+recommendations with exercises at the user's level). The run saves the speech result (6.13) in
+`analysis_results.metrics`, and the session's overall score is the speech score until Module 8.
+Every scoring number is in `analysis/scoring/speech_v2_1.yaml`; change it there and bump the version.
+A recording with no speech (`no_speech`) or too quiet to use
+(`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
+the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
+kept for the report (from Phase 6). Transcription progress moves from 20% to 58% on an estimate,
+because the model has no progress callback. The first pYIN call (hesitations, pitch) compiles for about 30 s on a
+new laptop install; numba caches it after that, and the image caches it at build time. Pitch tracking
+runs only over speech and takes about 3% of the audio's length on Modal's CPU.
+
+#### Module 4 accuracy study (spec 10.2)
+
+The team records and labels 10 talks, then plain Whisper and CrisperWhisper are compared on them
+with the app's own filler, repeat and pause rules. How to record and label, and the commands, are in
+[docs/module-4/accuracy-study.md](docs/module-4/accuracy-study.md): `python -m analysis.dev.study
+check`, then `modal run --env dev modal_app/study_app.py` (a separate app, never deployed; about 3 GPU
+minutes for 10 clips), then `python -m analysis.dev.study compare`, which writes
+`docs/module-4/accuracy-study-results.md` (numbers only). `python -m analysis.dev.weights` adds a weight
+sensitivity section to the same file: every talk's score and rank under 10 weight sets, with Kendall's tau-b
+(CPU only, from the saved transcripts; the weights themselves aren't changed). The score calibration
+behind speech-v2.1 is reproduced with `python -m analysis.dev.calibration measure` (once; stores the
+talks' metrics next to the transcripts, git-ignored), then `python -m analysis.dev.calibration` (speech-v2
+against the scoring file: scores, ranks, subscores, tau-b, targets, recommendations gained or lost) and
+`python -m analysis.dev.calibration_grid` (the round-value search). All CPU only.
+
+#### Module 4 uploads (backend)
+
+The Upload page sends the recording straight to R2 with presigned links; the backend only signs
+them and checks what arrived (`app/api/recording_routes.py`, `app/services/recordings.py`):
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /api/recordings` | Needs consent; creates the session and returns 15-minute upload links for `audio.wav` and the video |
+| `POST /api/recordings/{id}/audio-complete` | Checks the WAV (size, type, 16 kHz mono 16-bit header, length), queues the speech run and starts it |
+| `POST /api/recordings/{id}/video-link` | A fresh video link, for compression that outlasts the first one |
+| `POST /api/recordings/{id}/video-complete` | Checks the video (size, type) and marks the media ready |
+| `GET /api/recordings/{id}/playback` | A 1-hour viewing link for the report: the video, or the audio when no video was stored; 410 `recording_deleted` after retention |
+| `POST /api/recordings/{id}/retry` | Re-queues a failed or partial session's failed runs and starts them, while the audio is still stored |
+| `DELETE /api/recordings/{id}` | Deletes the R2 files, then the session (Cancel) |
+| `GET /api/analysis/usage` | This month's analyses against the Modal allowance (`{runner, used, limit, resets_at}`) |
+
+`audio-complete` starts the analysis with `ANALYSIS_RUNNER`: `modal` spawns the deployed
+`analyze_session` function in `MODAL_ENVIRONMENT` (deploy it first, see above), using the
+`python -m modal setup` profile or `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET`; `local` only queues the
+run for the local worker. The backend needs the object-only `R2_*` key in `.env`.
+
+#### Module 4 operations (Phase 8)
+
+- **Monthly allowance:** every Modal claim is logged in `analysis_claims`. Once this month's count
+  (UTC) reaches `MODAL_MONTHLY_RUN_LIMIT` (120 in `dev`, 150 in `main` unless set), new uploads and
+  retries get 429 `analysis_busy` with `resets_at`. The Upload page warns when 10 or fewer are left.
+  The local runner has no cap.
+- **Watchdog:** a backend task every minute (`WATCHDOG_ENABLED`, on by default). It fails runs older
+  than 15 minutes with `timeout` and re-queues a run with no heartbeat for 2 minutes (or fails it
+  after its second attempt). With Modal it also re-spawns runs still queued after 2 minutes. Each run
+  records the environment that dispatched it (`MODAL_ENVIRONMENT`, or `local`), and a watchdog only
+  touches its own. A laptop on `dev` and the deployed app on `main` can share the database without
+  re-sending each other's runs, and the local worker only takes runs queued for it. A run queued
+  under one runner stays with it: after switching `ANALYSIS_RUNNER`, finish or retry old runs.
+- **Retention:** a backend task at start-up and then hourly (`RETENTION_ENABLED`, on by default)
+  deletes the R2 files of uploads past `retention_expires_at` (14 days, `RECORDING_RETENTION_DAYS`)
+  and sets `media_status = deleted`, 50 at a time. Scores, transcripts and reports are kept, and
+  playback answers 410 `recording_deleted`. A file R2 can't delete is retried on the next pass. The
+  bucket's 15-day lifecycle rule is the backup. It needs the object-only `R2_*` key.
+- **Health:** `GET /api/health` adds `database` and `storage` (`{ok, ms}`, cached 30 s), `analysis`
+  (the runner, plus the Modal environment or the local GPU) and `status: "degraded"` when either
+  service doesn't answer.
+- **API image:** `docker build -t intellispeak-api backend` then
+  `docker run --env-file .env -p 8000:8000 intellispeak-api`. It contains LibreOffice and `app/`
+  only. `.env` is never copied in; pass settings at run time.
+
+#### Module 4 local analysis worker (optional fallback)
+
+When the month's Modal allowance runs out, or to work offline, analysis can run on the laptop's
+NVIDIA GPU (spec 7.1):
+
+1. In `backend/.venv`: install PyTorch's **CUDA** build (not the default CPU one), then the pipeline:
+   `pip install torch --index-url https://download.pytorch.org/whl/cu128` and
+   `pip install crisperwhisper==2.1.0 "transformers>=4.46,<5" librosa==1.0.1 soundfile onnxruntime`. You also need a
+   current NVIDIA driver, and the VAD model from step 4 above.
+2. Set `ANALYSIS_RUNNER=local` in `.env` and restart the backend. Uploads then queue runs instead of
+   spawning Modal.
+3. `python -m app.worker --check` checks the settings and GPU. `python -m app.worker` loads the model
+   once, then polls for runs every 2 s and runs one at a time.
+
+Ctrl+C finishes the current step, puts the run back in the queue and exits. Press it twice to quit
+at once; the watchdog re-queues that run after 2 minutes. Without a CUDA GPU the worker refuses to
+start, unless you set `ANALYSIS_DEVICE=cpu` on purpose (several times slower than real time).
+
 ### 5. Frontend
 
 ```bash
@@ -252,7 +420,12 @@ installed Microsoft Edge:
 | `npm run check:layout` | Every Module 2 page at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, cut-off controls, targets under 24 px | Mocked |
 | `npm run check:editor-layout` | The editor and its AI chat drawer at six sizes | Mocked |
 | `npm run check:import` | The import page and imported decks | Mocked |
+| `npm run check:upload` | The Upload page: refused files, MP4/MOV/WebM converted in Edge (WAV and 720p copy), leaving mid-upload, Cancel, at 1366 and 390 px | Mocked |
+| `npm run check:report` | The report page: Speech & Voice tab with sample results at 1366 and 390 px, tabs by keyboard and URL, playback from an observation, a deleted recording, live progress through a mocked Realtime socket, Retry, not found, `/reports` and the Dashboard links | Mocked |
+| `npm run check:report-layout` | The Upload page (empty, file chosen, allowance used up) and every report state (Speech & Voice, Overview, coming soon, deleted recording, processing, Retry, no speech) plus the Dashboard, at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, content cut off, targets under 24 px, page errors | Mocked |
+| `npm run check:live-report -- <clip>` | One upload through the real Upload page, R2 and the Modal dev app, watched live on the report page; every Speech & Voice section, playback from two observations, and Retry on a second (tone-only) session; screenshots at 1366 and 390 px; then both sessions, their files and the test user are deleted (a few cents of Modal credit) | Live |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
+| `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a clip just over the 2-minute minimum). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
 
 For the mocked checks, start the app pointed at fake hosts first (nothing reaches a real project):
 
@@ -262,6 +435,9 @@ VITE_SUPABASE_URL=https://mock.supabase.test VITE_SUPABASE_ANON_KEY=mock \
 ```
 
 Screenshots go to `frontend/e2e/screenshots/` (not committed).
+
+`check:upload`, `check:report` and `check:report-layout` need the test videos first (a synthetic colour pattern and tone, git-ignored):
+`backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py`.
 
 `npm run check:live` needs every migration applied. It starts its own backend on port 8010 with
 `GEMINI_FAKE=1` and no Gemini key (recorded AI replies, no quota spent) and its own app on port

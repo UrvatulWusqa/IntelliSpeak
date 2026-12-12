@@ -14,11 +14,12 @@ import ImportPage from './pages/ImportPage';
 import OutlinePage from './pages/OutlinePage';
 import EditorPage from './pages/EditorPage';
 import ExercisesPage from './pages/ExercisesPage';
+import UploadPage from './pages/UploadPage';
+import ReportPage from './pages/ReportPage';
+import ReportsIndexPage from './pages/ReportsIndexPage';
 import SetupNotice from './pages/SetupNotice';
 
 const MODULE_3 = 'Module 3 (Live Practice and Real-Time Assistance)';
-const MODULE_10 = 'Module 10 (Video Analysis, Analytics and Historical Tracking)';
-const REPORTS_CRUMB = { label: 'Reports', to: '/reports' };
 
 // Module 1 links (bookmarks, older notifications) still land on the right page.
 function OldReportLink() {
@@ -50,18 +51,9 @@ export default function App() {
           <Route path="/presentations/:id" element={<EditorPage />} />
           <Route path="/presentations/*" element={<Navigate to="/presentations" replace />} />
           <Route path="/exercises" element={<ExercisesPage />} />
-          <Route path="/upload" element={<ComingSoonPage title="Upload video" module={MODULE_10} />} />
-          <Route path="/reports" element={<ComingSoonPage title="Reports" module={MODULE_10} />} />
-          <Route
-            path="/reports/:sessionId"
-            element={(
-              <ComingSoonPage
-                title="Report"
-                module="Modules 4 to 9 (analysis, evaluation and feedback)"
-                breadcrumb={[REPORTS_CRUMB, { label: 'Report' }]}
-              />
-            )}
-          />
+          <Route path="/upload" element={<UploadPage />} />
+          <Route path="/reports" element={<ReportsIndexPage />} />
+          <Route path="/reports/:sessionId" element={<ReportPage />} />
 
           <Route path="/start-recording" element={<Navigate to="/practice" replace />} />
           <Route path="/analysis" element={<Navigate to="/reports" replace />} />

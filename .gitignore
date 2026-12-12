@@ -5,6 +5,7 @@
 
 # Node
 frontend/e2e/screenshots/
+frontend/e2e/fixtures/
 node_modules/
 dist/
 *.log
@@ -16,6 +17,11 @@ __pycache__/
 venv/
 .pytest_cache/
 .ruff_cache/
+
+# Module 4 dev media: recordings of real people and their transcripts stay local
+backend/samples/
+backend/analysis/dev/transcripts/*.json
+backend/analysis/dev/models/
 
 # Supabase local
 supabase/.branches/

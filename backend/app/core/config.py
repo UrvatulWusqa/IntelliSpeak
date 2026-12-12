@@ -68,6 +68,34 @@ class Settings(BaseSettings):
     import_token_budget: int = 60000
     tokens_per_image: int = 280
 
+    # Module 4: recordings in Cloudflare R2 (spec 5, 9). The object-only key;
+    # the admin key is only for scripts/r2_setup.py.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = "intellispeak-recordings"
+    recording_retention_days: int = 14
+    # Module 4: where analysis runs (spec 7). modal spawns the deployed function in
+    # MODAL_ENVIRONMENT; local leaves runs queued for the local worker.
+    analysis_runner: str = "modal"
+    modal_environment: str = "dev"
+    modal_app_name: str = "intellispeak-analysis"
+    # Optional: without them the Modal client uses the machine's `modal setup` profile.
+    modal_token_id: str = ""
+    modal_token_secret: str = ""
+    # Modal runs claimed this calendar month (UTC) before new uploads and retries get
+    # analysis_busy (spec 6.1). Unset: 120 in the dev environment, 150 otherwise.
+    modal_monthly_run_limit: int | None = None
+    # The minute task that re-spawns lost Modal runs and fails or re-queues stuck
+    # ones (spec 7.3), for this backend's own environment only. Turn it off on a
+    # machine that shouldn't run it. Off in tests.
+    watchdog_enabled: bool = True
+    # The hourly task that deletes recordings past retention_expires_at (spec 6.14).
+    # Safe on several machines at once; turn it off on one that shouldn't run it. Off in tests.
+    retention_enabled: bool = True
+    # GET /api/health also checks the database and R2 (cached 30 s). Off in tests.
+    health_probes_enabled: bool = True
+
     cloudinary_cloud_name: str = ""
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
@@ -77,6 +105,25 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def modal_run_limit(self) -> int:
+        if self.modal_monthly_run_limit is not None:
+            return self.modal_monthly_run_limit
+        return 120 if self.modal_environment == "dev" else 150
+
+    @property
+    def run_environment(self) -> str:
+        """Stamped on every run this backend dispatches; its watchdog handles only these."""
+        return self.modal_environment if self.analysis_runner == "modal" else "local"
+
+    @property
+    def r2_endpoint(self) -> str:
+        return f"https://{self.r2_account_id}.r2.cloudflarestorage.com"
+
+    @property
+    def r2_configured(self) -> bool:
+        return bool(self.r2_account_id and self.r2_access_key_id and self.r2_secret_access_key and self.r2_bucket)
 
     @property
     def supabase_base_url(self) -> str:

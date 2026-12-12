@@ -40,11 +40,22 @@ MESSAGES: dict[str, str] = {
     "conversion_failed": "We couldn't convert this .ppt file. Save it as .pptx in PowerPoint and try again.",
     # Coaching (spec 6.9)
     "no_more_exercises": "You've done every exercise for this area at your level. Nice work.",
+    # Module 4 recordings (Module 4 spec 5.3). not_found and file_too_large get
+    # recording wording from app/services/recordings.py.
+    "consent_required": "Please confirm you agree to the recording being stored for analysis.",
+    "too_long": "Recordings can be up to 10 minutes. Trim the video and try again.",
+    "too_short": "Recordings need to be at least 2 minutes long, so there's enough speech to analyse.",
+    "upload_missing": "The upload didn't finish. Please try again.",
+    "audio_invalid": "We couldn't read the audio from this video.",
+    "video_invalid": "We couldn't use this video file. Try an MP4, MOV or WebM video.",
+    "analysis_busy": "Analysis is paused until the monthly allowance resets.",
+    "storage_unavailable": "Uploads are unavailable right now. Try again in a minute.",
+    "recording_deleted": "This recording was deleted after 14 days. Your scores and report are kept.",
 }
 
 # Paths whose request-validation errors use the {detail, code} shape. Module 1
 # routes keep FastAPI's default 422 body, which the sign-in page already handles.
-VALIDATION_PREFIXES = ("/api/content",)
+VALIDATION_PREFIXES = ("/api/content", "/api/recordings")
 
 
 class AppError(Exception):

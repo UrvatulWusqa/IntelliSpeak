@@ -1,0 +1,100 @@
+# Speech scoring, observations and recommendations (Module 4 spec 6.10 to 6.12).
+# Starting values, adjusted on the team's study clips (speech-v2, speech-v2.1); the
+# hand-labelled accuracy study (10.2) may adjust them again.
+# ramp(x, a, b) rises from 0 at a to 1 at b (falls when a > b), clamped to 0..1.
+# speech-v1.1: boundary pauses and openers use punctuation sentences, fluency
+# ramp 6 -> 0.5, "Slow down in faster sections", and a recommendation from the
+# top observation instead of none. Each result stores the version it was scored with.
+# speech-v1.2: pitch is tracked up to 600 Hz (was 400; analysis/voice.py), so the
+# rises of higher voices count toward vocal variety. No number below changed.
+# speech-v2 (13 December 2026, from the team's 10 study clips): fluency reaches 0 at
+# 12 events a minute (was 6, about an ordinary conversational rate, which put 4 of
+# the 10 talks at 0); full pace marks from 110 wpm (was 120); "Pick up the pace"
+# below 110 wpm (was 120); "Prepare your transitions" from 0.6 long mid-sentence
+# pauses a minute (was 0.3, which fired on 6 of the 10). Weights unchanged.
+# speech-v2.1 (13 December 2026, score calibration): average talks scored 80 to 90, so
+# full marks are harder to reach in every subscore: pace band 120-160 wpm (0 at 90 and
+# 200), consistency 50 -> 80%, fluency full at 0.5 events a minute, pausing needs 4
+# boundary pauses a minute for full marks (up to 40 off), vocal variety pitch 3 -> 8
+# semitones and loudness 5 -> 12 dB. Weights and every recommendation trigger unchanged.
+# Reproduce: python -m analysis.dev.calibration (and analysis.dev.calibration_grid).
+version: speech-v2.1
+
+weights: {pace: 0.30, fluency: 0.35, pausing: 0.15, vocal_variety: 0.20}
+
+pace:
+  band_full: [120, 160]        # 100 inside this wpm range
+  band_zero: [90, 200]         # falling linearly to 0 at these
+  band_share: 0.75
+  consistency_ramp: [50, 80]   # pace consistency % -> 0..1
+  consistency_share: 0.25
+
+fluency:
+  contextual_weight: 0.5       # likely fillers, repeats, false starts, hesitations count half
+  ramp: [12, 0.5]              # events per minute: 0 at 12 or more, full marks at 0.5 or fewer
+
+pausing:
+  long_mid_ramp: [0.3, 1.5]    # long mid-sentence pauses per minute
+  long_mid_penalty: 50
+  boundary_ramp: [1, 4]        # boundary pauses per minute
+  boundary_penalty: 40
+  continuity_over: 95          # % of the span spent speaking
+  continuity_penalty: 20
+
+vocal_variety:
+  pitch_ramp: [3, 8]           # semitones
+  pitch_share: 80
+  loudness_ramp: [5, 12]       # dB
+  loudness_share: 20
+
+observations:
+  max_shown: 8
+  strong_pause_s: [1.2, 3.0]
+  hesitation_pause_s: 2.0
+  fast_wpm: 170
+  fast_ratio: 1.2
+  slow_wpm: 100
+  slow_ratio: 0.8
+  section_min_words: 10
+  filler_window_s: 30
+  filler_cluster: 3
+  filler_cluster_high: 5
+  repeated_opener: 3
+  monotone_st: 2
+  repetition_window_s: 15
+  repetition_count: 2
+  quiet_db: -10
+
+summary:
+  good: 80                     # a subscore at or above this reads as a strength
+  fair: 60
+
+strengths:
+  min_subscore: 70
+  count: 2
+
+recommendations:
+  count: 3
+  fast_wpm: 160
+  slow_wpm: 110
+  consistency_below: 60
+  fluency_below: 70
+  boundary_per_min_below: 1
+  long_mid_per_min: 0.6
+  vocal_variety_below: 60
+  # With no trigger fired, an observation of this severity or more still gives
+  # one recommendation (the top observation's), so the report never says "no changes".
+  from_observation_severity: 2
+  # Exercises tried first for each recommendation (Module 2 catalogue ids); the
+  # rest of the focus area's catalogue at the user's level fills to 2.
+  exercises:
+    slow_pace: [pace-ladder, one-minute-word-count]
+    raise_pace: [one-minute-word-count, metronome-read]
+    even_pace: [metronome-read, mark-your-pauses]
+    slow_close: [trim-dont-rush, one-minute-word-count]
+    slow_sections: [metronome-read, pace-ladder]
+    replace_fillers: [pause-instead-of-um, filler-free-minute]
+    vary_openers: [start-without-so, slow-first-sentence]
+    pause_after_ideas: [the-power-pause, pause-for-emphasis]
+    prepare_transitions: [breathe-at-full-stops, silent-slide-change]
+    vary_voice: [one-sentence-three-ways, stress-the-key-word]

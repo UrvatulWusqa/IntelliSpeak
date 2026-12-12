@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 import httpx
@@ -733,3 +733,115 @@ class SupabaseGateway:
         return bool(await self._rpc(
             "save_slide_images", {"p_presentation": presentation_id, "p_user": user_id, "p_images": images}
         ))
+
+    # -- Module 4: recordings (spec 5.1) ------------------------------------------
+    # Sessions are created and changed only here, with the service key; every
+    # call is filtered by the owner and by session_type = upload.
+
+    RECORDING_COLUMNS = ("id,user_id,title,status,media_status,audio_key,video_key,duration_seconds,"
+                         "audio_bytes,video_bytes,presentation_id,retention_expires_at")
+
+    async def insert_session(self, row: dict[str, Any]) -> None:
+        response = await self._request(
+            "POST", f"{self.base}/rest/v1/sessions", json=row,
+            headers={**service_headers(self.settings.supabase_service_role_key), "Prefer": "return=minimal"},
+        )
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"session insert failed with {response.status_code}")
+
+    async def get_recording(self, session_id: str, user_id: str) -> dict[str, Any] | None:
+        rows = await self._select("sessions", {
+            "select": self.RECORDING_COLUMNS, "id": f"eq.{session_id}", "user_id": f"eq.{user_id}",
+            "session_type": "eq.upload",
+        })
+        return rows[0] if rows else None
+
+    async def update_recording(self, session_id: str, user_id: str, fields: dict[str, Any], *,
+                               media_status: tuple[str, ...]) -> bool:
+        """Updates the session only while its media_status is one of ``media_status``; False otherwise."""
+        response = await self._request(
+            "PATCH", f"{self.base}/rest/v1/sessions",
+            params={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "session_type": "eq.upload",
+                    "media_status": f"in.({','.join(media_status)})", "select": "id"},
+            json=fields,
+            headers={**service_headers(self.settings.supabase_service_role_key), "Prefer": "return=representation"},
+        )
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"session update failed with {response.status_code}")
+        return bool(response.json())
+
+    async def queue_run(self, session_id: str, user_id: str, module: str, environment: str) -> str:
+        """Creates the session's run for ``module`` (status queued), stamped with the dispatching
+        ``environment`` (migration 20261216000000), and returns its id; an existing run is kept."""
+        headers = {**service_headers(self.settings.supabase_service_role_key),
+                   "Prefer": "resolution=ignore-duplicates,return=representation"}
+        response = await self._request(
+            "POST", f"{self.base}/rest/v1/analysis_module_runs", params={"on_conflict": "session_id,module"},
+            json={"session_id": session_id, "user_id": user_id, "module": module, "environment": environment},
+            headers=headers,
+        )
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"run insert failed with {response.status_code}")
+        rows = response.json() or await self._select("analysis_module_runs", {
+            "select": "id", "session_id": f"eq.{session_id}", "module": f"eq.{module}"})
+        return str(rows[0]["id"])
+
+    async def retry_runs(self, session_id: str, user_id: str, environment: str) -> list[str]:
+        """Re-queues the session's failed runs for ``environment`` (migrations 20261214000000,
+        20261216000000); their ids, or none."""
+        rows = await self._rpc("retry_session_runs",
+                               {"p_session": session_id, "p_user": user_id, "p_environment": environment})
+        return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
+
+    async def ping(self) -> None:
+        """A cheap read with the service key, for the health check; raises when unreachable."""
+        response = await self._request("GET", f"{self.base}/rest/v1/sessions",
+                                       params={"select": "id", "limit": "1"},
+                                       headers=service_headers(self.settings.supabase_service_role_key))
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"ping failed with {response.status_code}")
+
+    async def analysis_usage_count(self, runner: str) -> int:
+        """Runs claimed this calendar month (UTC) by one runner (migration 20261215000000)."""
+        return int(await self._rpc("analysis_usage_count", {"p_runner": runner}) or 0)
+
+    async def watchdog_runs(self, environment: str, stale_s: int, timeout_s: int) -> list[dict[str, str]]:
+        """Fails ``environment``'s runs past the time limit, re-queues or fails its silent ones: [{run_id, action}]."""
+        rows = await self._rpc("watchdog_runs",
+                               {"p_environment": environment, "p_stale_s": stale_s, "p_timeout_s": timeout_s})
+        return [{"run_id": str(r["run_id"]), "action": r["action"]} for r in rows or []]
+
+    async def redispatch_queued_runs(self, environment: str, older_s: int, limit: int = 20) -> list[str]:
+        """``environment``'s queued runs nobody claimed for ``older_s`` seconds, handed out once per period."""
+        rows = await self._rpc("redispatch_queued_runs",
+                               {"p_environment": environment, "p_older_s": older_s, "p_limit": limit})
+        return [str(r if not isinstance(r, dict) else next(iter(r.values()))) for r in rows or []]
+
+    async def expired_recordings(self, now: datetime, limit: int) -> list[dict[str, Any]]:
+        """Upload sessions past ``retention_expires_at`` whose media isn't deleted (spec 6.14), oldest first."""
+        return await self._select("sessions", {
+            "select": "id,audio_key,video_key", "session_type": "eq.upload",
+            "retention_expires_at": f"lt.{now.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}", "media_status": "neq.deleted",
+            "order": "retention_expires_at", "limit": str(limit)})
+
+    async def mark_media_deleted(self, session_id: str) -> bool:
+        """media_status = deleted, unless it already is; False when nothing changed."""
+        response = await self._request(
+            "PATCH", f"{self.base}/rest/v1/sessions",
+            params={"id": f"eq.{session_id}", "media_status": "neq.deleted", "select": "id"},
+            json={"media_status": "deleted"},
+            headers={**service_headers(self.settings.supabase_service_role_key), "Prefer": "return=representation"},
+        )
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"media update failed with {response.status_code}")
+        return bool(response.json())
+
+    async def delete_recording(self, session_id: str, user_id: str) -> None:
+        """Deletes the session; its runs, transcript and results go with it (cascade)."""
+        response = await self._request(
+            "DELETE", f"{self.base}/rest/v1/sessions",
+            params={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "session_type": "eq.upload"},
+            headers={**service_headers(self.settings.supabase_service_role_key), "Prefer": "return=minimal"},
+        )
+        if response.status_code >= 400:
+            raise SupabaseUnavailable(f"session delete failed with {response.status_code}")
