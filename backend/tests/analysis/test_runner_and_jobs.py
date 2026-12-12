@@ -132,7 +132,7 @@ def test_a_run_reports_progress_saves_the_transcript_then_ends_done():
     assert {"download", "prepare", "quality", "transcribe", "model_load", "measure", "voice", "score", "save",
             "total", "run_total"} <= set(end[4])
     row = jobs.results[-1]
-    assert (row["module"], row["status"], row["scoring_version"]) == ("speech", "completed", "speech-v1.2")
+    assert (row["module"], row["status"], row["scoring_version"]) == ("speech", "completed", "speech-v2.1")
     assert row["score"] == row["metrics"]["score"] and row["metrics"]["schema"] == "speech-result-1"
     assert all(r["text"] == r["text_long"] for r in row["metrics"]["recommendations"])  # concise cues off
 

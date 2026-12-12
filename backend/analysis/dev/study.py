@@ -12,7 +12,8 @@ Every clip in the study folder (``backend/samples/study/``, git-ignored) has:
                         ``START`` / ``END`` (points: the first word starts, the last word ends);
 * ``<clip>.ref.txt``  what was said, with every filler in braces (``{um}``, ``{you know}``),
                       for the word count and the word error rate;
-* a row in ``manifest.csv``: ``clip,speaker,voice,room,deliberate_fillers,notes``.
+* a row in ``manifest.csv``: ``clip,room,deliberate_fillers,notes``. Other columns (an older
+  manifest's ``speaker`` and ``voice``) are ignored: those labels were unreliable.
 
 Commands (from backend/):
 
@@ -56,7 +57,8 @@ EVENT_SLACK_S = 0.25     # a detection this close to a hand label counts as the 
 PAUSE_SLACK_S = 0.15
 MIN_PAUSE_S = 0.5
 CLIP_SECONDS = (90, 240)  # 2 to 3 minutes asked for; warn well outside it
-MANIFEST_COLUMNS = ("clip", "speaker", "voice", "room", "deliberate_fillers", "notes")
+MANIFEST_COLUMNS = ("clip", "room", "deliberate_fillers", "notes")
+VOICE_LABELS_NOTE = "The manifest's speaker and voice labels were unreliable, so they were excluded from the study."
 
 
 class StudyError(ValueError):
@@ -317,17 +319,11 @@ def check(folder: Path = STUDY_DIR) -> tuple[list[str], list[str]]:
                 notes.append(f"{clip}: no P labels (no pause of 0.5 s or more?)")
         if not ref_path.exists():
             problems.append(f"{clip}: {ref_path.name} (what was said, fillers in braces) is missing")
-    speakers = {row["speaker"] for row in manifest.values()}
     rooms = {row["room"].strip().lower() for row in manifest.values()}
-    voices = {row["voice"].strip().lower() for row in manifest.values()}
     if len(clips) < 10:
         notes.append(f"{len(clips)} clips; the study asks for 10")
-    if len(speakers) < 3:
-        notes.append(f"{len(speakers)} speaker(s); use several")
     if "noisy" not in rooms:
         notes.append("no clip recorded in a noisy room")
-    if len(voices) < 2:
-        notes.append("only one voice type (lower/higher); include both, so pitch tracking is checked too")
     return problems, notes
 
 
@@ -346,8 +342,7 @@ def compare(folder: Path = STUDY_DIR) -> tuple[dict[str, list[dict[str, Any]]], 
             if not path.exists():
                 raise StudyError(f"{path.name} is missing: run modal_app/study_app.py first")
             row = evaluate(Transcript.load(path), labels, reference)
-            per_model[model].append({"clip": clip, "room": manifest[clip]["room"], "voice": manifest[clip]["voice"],
-                                     **row})
+            per_model[model].append({"clip": clip, "room": manifest[clip]["room"], **row})
     return per_model, {m: aggregate(rows) for m, rows in per_model.items() if rows}
 
 
@@ -361,14 +356,14 @@ def _num(x: float | None, fmt: str = "{:.2f}") -> str:
 
 def results_markdown(per_model: dict[str, list[dict[str, Any]]], totals: dict[str, dict[str, Any]],
                      date: str) -> str:
-    """Numbers only (no transcript text): safe to commit."""
+    """Numbers only (no transcript text): safe to commit. No speaker or voice breakdown."""
     n = totals[MODELS[0]]["clips"]
     lines = [
         "# Module 4 accuracy study results (spec 10.2)", "",
         f"Run {date} on {n} clips, {totals[MODELS[0]]['fillers_hand']} hand-labelled fillers. Both transcripts go "
         "through the app's own filler, repeat and pause rules, so the difference is the transcription alone. "
         "Precision and recall are pooled over all clips. How the clips were made and labelled: "
-        "[accuracy-study.md](accuracy-study.md).", "",
+        "[accuracy-study.md](accuracy-study.md).", "", VOICE_LABELS_NOTE, "",
         "| Measure | Target | " + " | ".join(MODEL_NAMES[m] for m in MODELS) + " |",
         "| --- | --- | " + " | ".join("---" for _ in MODELS) + " |",
     ]
@@ -392,14 +387,14 @@ def results_markdown(per_model: dict[str, list[dict[str, Any]]], totals: dict[st
     for name, target, cell in rows:
         lines.append(f"| {name} | {target} | " + " | ".join(cell(totals[m]) for m in MODELS) + " |")
     lines += ["", "## Per clip", "",
-              "| Clip | Room | Voice | Model | Fillers hand / found / matched | Pace hand / model (wpm) | "
+              f"| Clip | Room | Model | Fillers hand / found / matched | Pace hand / model (wpm) | "
               "Pace error | Longest pause hand / model (s) | WER |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for i in range(n):
         for m in MODELS:
             r = per_model[m][i]
             lines.append(
-                f"| {r['clip']} | {r['room']} | {r['voice']} | {m} | {r['fillers_hand']} / {r['fillers_found']} / "
+                f"| {r['clip']} | {r['room']} | {m} | {r['fillers_hand']} / {r['fillers_found']} / "
                 f"{r['fillers_hit']} | {_num(r['wpm_hand'], '{:.0f}')} / {_num(r['wpm_model'], '{:.0f}')} | "
                 f"{_pct(r['pace_error'])} | {r['longest_hand_s']:.2f} / {r['longest_model_s']:.2f} | "
                 f"{_pct(_ratio(r['word_errors'], r['ref_words']))} |")
@@ -431,7 +426,14 @@ def main(argv: list[str] | None = None) -> int:
     except StudyError as exc:
         print(exc, file=sys.stderr)
         return 1
-    args.out.write_text(results_markdown(per_model, totals, date.today().isoformat()), encoding="utf-8")
+    document = results_markdown(per_model, totals, date.today().isoformat())
+    if args.out.exists():  # keep the weight sensitivity section (analysis.dev.weights)
+        from analysis.dev.weights import extract_section, replace_section
+
+        kept = extract_section(args.out.read_text(encoding="utf-8"))
+        if kept:
+            document = replace_section(document, kept)
+    args.out.write_text(document, encoding="utf-8")
     print(json.dumps({m: {k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items()}
                       for m, t in totals.items()}, indent=1))
     print("wrote", args.out)

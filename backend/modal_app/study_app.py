@@ -59,9 +59,13 @@ def _fetch_whisper() -> None:
     download_model(WHISPER_MODEL, cache_dir="/models/whisper")
 
 
+# faster-whisper (CTranslate2) needs CUDA 12's cuBLAS and cuDNN 9 on the GPU; a slim
+# image has neither, so they come from NVIDIA's pip wheels (as faster-whisper's README says).
+_NVIDIA = "/usr/local/lib/python3.12/site-packages/nvidia"
 whisper_image = (
     modal.Image.debian_slim(python_version="3.12")
-    .pip_install(FASTER_WHISPER, "numpy<2.6", "soundfile==0.14.0")
+    .pip_install(FASTER_WHISPER, "numpy<2.6", "soundfile==0.14.0", "nvidia-cublas-cu12==12.*", "nvidia-cudnn-cu12==9.*")
+    .env({"LD_LIBRARY_PATH": f"{_NVIDIA}/cublas/lib:{_NVIDIA}/cudnn/lib"})
     .run_function(_fetch_whisper)
 )
 

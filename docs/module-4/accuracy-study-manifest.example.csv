@@ -1,3 +1,11 @@
 clip,speaker,voice,room,deliberate_fillers,notes
 clip01,S1,lower,quiet,no,
-clip02,S2,higher,noisy,yes,fan in the background
+clip02,S2,higher,noisy,no,music in the background
+clip03,S1,normal,quiet,yes,
+clip04,S2,higher,quiet,no,
+clip05,S4,higher,quiet,yes,
+clip06,S5,lower,quiet,yes,
+clip07,S1,normal,noisy,no,music in the background
+clip08,S3,lower,noisy,yes,people speaking in background
+clip09,S1,normal,quiet,yes,
+clip10,S3,lower,quiet,yes,

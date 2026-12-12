@@ -313,7 +313,7 @@ variation in dB, and the windows the observations use), then the score and feedb
 four subscores and the score, observations, a two-sentence summary, strengths and up to three
 recommendations with exercises at the user's level). The run saves the speech result (6.13) in
 `analysis_results.metrics`, and the session's overall score is the speech score until Module 8.
-Every scoring number is in `analysis/scoring/speech_v1_2.yaml`; change it there and bump the version.
+Every scoring number is in `analysis/scoring/speech_v2_1.yaml`; change it there and bump the version.
 A recording with no speech (`no_speech`) or too quiet to use
 (`audio_too_quiet`) stops before transcription, isn't retried, and gets a speech result saying why;
 the session ends as Failed with a notification. Quality warnings (`clipped`, `noisy`, `short`) are
@@ -329,7 +329,13 @@ with the app's own filler, repeat and pause rules. How to record and label, and 
 [docs/module-4/accuracy-study.md](docs/module-4/accuracy-study.md): `python -m analysis.dev.study
 check`, then `modal run --env dev modal_app/study_app.py` (a separate app, never deployed; about 3 GPU
 minutes for 10 clips), then `python -m analysis.dev.study compare`, which writes
-`docs/module-4/accuracy-study-results.md` (numbers only).
+`docs/module-4/accuracy-study-results.md` (numbers only). `python -m analysis.dev.weights` adds a weight
+sensitivity section to the same file: every talk's score and rank under 10 weight sets, with Kendall's tau-b
+(CPU only, from the saved transcripts; the weights themselves aren't changed). The score calibration
+behind speech-v2.1 is reproduced with `python -m analysis.dev.calibration measure` (once; stores the
+talks' metrics next to the transcripts, git-ignored), then `python -m analysis.dev.calibration` (speech-v2
+against the scoring file: scores, ranks, subscores, tau-b, targets, recommendations gained or lost) and
+`python -m analysis.dev.calibration_grid` (the round-value search). All CPU only.
 
 #### Module 4 uploads (backend)
 

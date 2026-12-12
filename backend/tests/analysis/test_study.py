@@ -93,8 +93,8 @@ def test_a_transcript_without_the_um_loses_recall_only():
 
 def test_results_table_has_both_models_and_no_transcript_text():
     labels = study.parse_labels(LABELS)
-    per_model = {"whisper": [{"clip": "c1", "room": "noisy", "voice": "higher", **study.evaluate(NO_UM, labels, REFERENCE)}],
-                 "crisper": [{"clip": "c1", "room": "noisy", "voice": "higher", **study.evaluate(GOOD, labels, REFERENCE)}]}
+    per_model = {"whisper": [{"clip": "c1", "room": "noisy", **study.evaluate(NO_UM, labels, REFERENCE)}],
+                 "crisper": [{"clip": "c1", "room": "noisy", **study.evaluate(GOOD, labels, REFERENCE)}]}
     totals = {m: study.aggregate(rows) for m, rows in per_model.items()}
     md = study.results_markdown(per_model, totals, "2027-01-15")
     assert "| Filler recall (certain + likely) |  | 50% | 100% |" in md
@@ -126,7 +126,7 @@ def make_folder(tmp_path, clips=("c1",), seconds=150, labels=LABELS, rows=None):
 def test_check_passes_a_complete_folder_and_notes_what_the_study_needs(tmp_path):
     problems, notes = study.check(make_folder(tmp_path))
     assert problems == []
-    assert any("10" in n for n in notes) and any("noisy" in n for n in notes) and any("voice" in n for n in notes)
+    assert any("10" in n for n in notes) and any("noisy" in n for n in notes) and not any("voice" in n or "speaker" in n for n in notes)
 
 
 def test_check_finds_missing_and_wrong_files(tmp_path):
@@ -148,3 +148,18 @@ def test_compare_needs_both_transcripts_then_writes_the_results(tmp_path, monkey
     NO_UM.save(study.transcript_path("c1", "whisper"))
     assert study.main(["compare", "--dir", str(folder), "--out", str(tmp_path / "out.md")]) == 0
     assert "| Filler recall (certain + likely) |  | 50% | 100% |" in (tmp_path / "out.md").read_text(encoding="utf-8")
+
+
+def test_compare_keeps_the_weight_section_and_leaves_out_voice_labels(tmp_path, monkeypatch):
+    # make_folder's manifest still has the old speaker and voice columns: they are ignored.
+    folder = make_folder(tmp_path / "study") if (tmp_path / "study").mkdir() is None else None
+    monkeypatch.setattr(study, "TRANSCRIPTS", tmp_path / "transcripts")
+    GOOD.save(study.transcript_path("c1", "crisper"))
+    NO_UM.save(study.transcript_path("c1", "whisper"))
+    out = tmp_path / "out.md"
+    out.write_text("# old\n\n## Weight sensitivity\n\nkept table\n", encoding="utf-8")
+    assert study.main(["compare", "--dir", str(folder), "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "By voice" not in text and "| Voice" not in text and "lower" not in text
+    assert study.VOICE_LABELS_NOTE in text
+    assert text.count("## Weight sensitivity") == 1 and "kept table" in text and "# old" not in text

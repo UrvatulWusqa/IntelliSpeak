@@ -25,7 +25,7 @@ Module 4 is built in all nine phases of the build plan (spec 10.4). The 10.2 acc
 
 | Check | Result |
 | --- | --- |
-| Backend tests (pytest) | 998 passed (627 before Module 4), including database tests on a throwaway Postgres |
+| Backend tests (pytest) | 1015 passed (627 before Module 4), including database tests on a throwaway Postgres |
 | Frontend tests (vitest) | 241 passed (182 before Module 4) |
 | Frontend production build | Succeeds; the video library loads only in its worker |
 | Mocked browser checks | Upload flow, report flow (65 checks), Module 2 layout (35 combinations) and the new Module 4 layout check (55 combinations) all pass |
@@ -109,7 +109,7 @@ FastAPI background tasks: watchdog (every minute), retention (hourly), health pr
 2. **The job state lives in the database.** Every change of a run goes through a server-only database function: claim, heartbeat, progress, end, retry, watchdog. Each runs in one transaction with row locks. Two workers can't take the same run, and a run that has been taken back can't write its result. The session's status, progress, score and notification follow from its runs.
 3. **One pipeline, two runners.** Modal and the local worker call the same `runner.run_claimed`. Development uses Modal's `dev` environment and deployment uses `main`, so the code tested is the code deployed.
 4. **Replay mode keeps Modal use low.** Each transcript can be saved on the laptop and replayed through every later step on the CPU for free. Most of the tuning in phases 4 to 9 cost nothing.
-5. **Numbers in one file.** Every threshold and weight is in `backend/analysis/scoring/speech_v1_2.yaml`. Each result stores the version it was scored with, so old reports keep their scores.
+5. **Numbers in one file.** Every threshold and weight is in `backend/analysis/scoring/speech_v2_1.yaml`. Each result stores the version it was scored with, so old reports keep their scores.
 6. **No AI text in the feedback.** Observations, the summary and recommendations come from templates filled with the measured values, so they cost no quota and can't invent things.
 
 ---
@@ -166,7 +166,7 @@ FastAPI background tasks: watchdog (every minute), retention (hourly), health pr
 - **Data for observations:** pitch range in rolling 45 s windows, and loudness in 20 s windows against the talk's median.
 - **Cost:** about 3% of the audio's length on Modal's CPU, so a 10-minute talk adds about 14 s.
 
-### 4.6 Scoring and feedback (phase 6, speech-v1.1 and speech-v1.2)
+### 4.6 Scoring and feedback (phase 6, speech-v1.1, speech-v1.2, speech-v2 and speech-v2.1)
 
 - **Score:** four subscores, combined as 0.30 × pace + 0.35 × fluency + 0.15 × pausing + 0.20 × vocal variety. A subscore that can't be measured is left out and the others are reweighted. With low audio confidence the score is still shown, with a note.
 - **Observations:** nine rules (spec 6.11), for example fast sections, strong pauses, hesitation pauses, filler clusters, restarts, flat stretches and quiet stretches. Overlapping ones merge. At most 8 are kept, always including a positive one if there is any, sorted by time. Quotes from the talk read *You said "…"*, so the speaker's own grammar isn't taken for our typo.
@@ -185,6 +185,8 @@ FastAPI background tasks: watchdog (every minute), retention (hourly), health pr
 
   The 6-minute sample went from 98 to 94.
 - **speech-v1.2** (Phase 9): pitch is tracked up to 600 Hz instead of 400 (section 9). No scoring number changed.
+- **speech-v2** (after the team recorded the study clips): fluency reaches 0 at 12 events a minute (was 6), full pace marks from 110 wpm (was 120), "Pick up the pace" below 110 wpm, and "Prepare your transitions" from 0.6 long mid-sentence pauses a minute (was 0.3). The weights are unchanged. On the 12 real talks, scores rose by 0 to 18 points, with the order almost unchanged, and the pace and transitions advice fires about half as often.
+- **speech-v2.1** (score calibration, section 4.10): full marks are harder to reach in every subscore, so an average talk scores in the 60s and 70s instead of 80 to 90. The weights and the recommendation triggers are unchanged.
 
 ### 4.7 Report (phase 7)
 
@@ -229,6 +231,50 @@ FastAPI background tasks: watchdog (every minute), retention (hourly), health pr
   - **`python -m analysis.dev.study check`:** finds missing files, the wrong WAV format, unreadable labels and a thin mix.
   - **`modal_app/study_app.py`:** transcribes each clip once with plain Whisper (large-v3-turbo, faster-whisper) and with CrisperWhisper turbo. It is a separate app, never deployed.
   - **`python -m analysis.dev.study compare`:** runs both transcripts through the app's own rules and writes filler precision and recall, pace error (target 5%), longest-pause error (target 0.2 s), repeat and pause recall and word error rate to `docs/module-4/accuracy-study-results.md`. It writes numbers only.
+  - **`python -m analysis.dev.weights`:** a weight sensitivity check on the saved transcripts (CPU only): every talk's score and rank under the current weights, equal weights and each weight ±10 points, with Kendall's tau-b. With speech-v2.1 on the 12 talks, tau-b is 0.87 to 1.00 and 7 of the 9 other weight sets move no talk by 2 or more places (speech-v2: 0.88 to 0.94, and 2 of 9). The weights don't decide the order. The one talk that leans on a weight is 2minVideo: its vocal variety is low (18), so it rises from 4th to 1st when vocal variety counts 10 points less. The result is in `accuracy-study-results.md`.
+
+### 4.10 Score calibration (speech-v2.1)
+
+Under speech-v2, average talks scored 80 to 90: most subscores started at or near 100, so the score barely separated an ordinary talk from a strong one. speech-v2.1 moves where each subscore gives full marks, instead of curving the final score, so the subscores, the summary and the strengths stay consistent with the score. The weights (30/35/15/20) and every recommendation trigger are unchanged.
+
+| Subscore | speech-v2 | speech-v2.1 |
+| --- | --- | --- |
+| Pace band | Full from 110 to 160 wpm, 0 at 80 and 210 | Full from 120 to 160 wpm, 0 at 90 and 200 |
+| Pace consistency | 40 → 70% | 50 → 80% |
+| Fluency | Full at 1 event a minute or fewer, 0 at 12 | Full at 0.5 or fewer, 0 at 12 |
+| Pausing | Up to 30 off below 2 boundary pauses a minute | Up to 40 off below 4 a minute: 100 only with pauses where sentences end |
+| Vocal variety | Pitch 2 → 6 semitones, loudness 4 → 10 dB | Pitch 3 → 8 semitones, loudness 5 → 12 dB |
+
+**Anchors, then targets.** The team first named anchor talks from its own judgement: three average, one good and one weak. With the order of the talks kept, at most 2 of the 5 could land in their ranges, because the talk anchored as good ranked last on the measured score and the one anchored as weak ranked above one anchored as average. The anchors reflect things the app doesn't measure, such as content. So the calibration set targets for the scale as a whole instead:
+
+- the median talk scores 60 to 70;
+- the best talk scores 85 or more;
+- Kendall's tau-b against speech-v2's ranking is 0.9 or more, so the order of the talks is kept.
+
+**Result** on the 12 talks (the 10 study clips and the two sample talks, from the stored metrics, CPU only):
+
+| Target | speech-v2 | speech-v2.1 | |
+| --- | --- | --- | --- |
+| Median talk 60 to 70 | 86 | 72 | Missed by 2 |
+| Best talk 85 or more | 99 | 92 | Met |
+| Kendall's tau-b 0.9 or more | | 0.954 | Met; only neighbours swap places |
+
+| Talk | 6minVideo | clip03 | clip05 | 2minVideo | clip02 | clip04 | clip08 | clip09 | clip06 | clip10 | clip07 | clip01 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| speech-v2 | 99 | 94 | 91 | 89 | 89 | 85 | 87 | 73 | 68 | 68 | 62 | 54 |
+| speech-v2.1 | 92 | 90 | 86 | 84 | 79 | 75 | 69 | 67 | 61 | 58 | 49 | 47 |
+
+**Why we accepted a median of 72.** Narrowing the full pace band would reach the target (125 to 160 wpm gives a median of 69.5, 130 to 160 gives 67.5). But 5 of the 12 talks speak at 120 to 124 wpm, a normal presentation pace, and they would lose pace marks for it. Keeping 120 to 160 and still reaching the target needed a pitch ramp of 4 → 8 semitones, which would mark voices down harder still. A median 2 points above the range was the smaller cost.
+
+**Effect on the advice.** No trigger value changed, but "Vary your voice" fires when the vocal variety subscore is below 60, and that subscore is now stricter. It now also fires for 3 talks with a pitch range of 4.3 to 5.0 semitones; no talk loses it. For one of them it replaces "Replace fillers", which that talk got only through the fallback used when no trigger fires. One talk lists 1 strength instead of 2.
+
+**Reproducing it** (CPU only; nothing but the code is committed):
+
+- `python -m analysis.dev.calibration measure`: once, from the saved transcripts and the WAVs on the laptop. It stores the talks' metrics next to the transcripts (git-ignored).
+- `python -m analysis.dev.calibration`: speech-v2 (its numbers are kept in the tool) against the scoring file. It prints each talk's score, rank and subscores, tau-b, the targets, and the recommendations gained or lost.
+- `python -m analysis.dev.calibration_grid`: the search over 1,728 sets of round values. 1,396 keep tau-b at 0.9 or more, and 400 of those also meet the median and best targets; every one of them with the 120 to 160 band uses the 4 → 8 semitone pitch ramp. The chosen set is marked.
+
+Reports scored earlier keep their version and score.
 
 ---
 
@@ -276,12 +322,12 @@ Five new migrations in `supabase/migrations/`, applied in filename order with th
   - `analysis_watchdog.py`, `retention.py`, `health.py`.
   - The Supabase gateway gained the job, usage and retention calls.
   - `app/worker.py`: the local runner.
-- **Pipeline package** `backend/analysis/`: `audio`, `vad`, `quality`, `transcribe`, `transcript`, `fillers`, `pace`, `hesitations`, `voice`, `measure`, `score`, `feedback`, `result`, `pipeline`, `runner`, `jobs`, and `scoring/speech_v1_2.yaml`.
+- **Pipeline package** `backend/analysis/`: `audio`, `vad`, `quality`, `transcribe`, `transcript`, `fillers`, `pace`, `hesitations`, `voice`, `measure`, `score`, `feedback`, `result`, `pipeline`, `runner`, `jobs`, and `scoring/speech_v2_1.yaml`.
 - **Modal apps:** `modal_app/analysis_app.py` (deployed to `dev` and `main`) and `modal_app/study_app.py` (the accuracy study, never deployed).
 - **Config:** `ANALYSIS_RUNNER`, `MODAL_ENVIRONMENT`, `MODAL_MONTHLY_RUN_LIMIT`, `RECORDING_RETENTION_DAYS`, `WATCHDOG_ENABLED`, `RETENTION_ENABLED`, the `R2_*` settings and `CRISPER_MODEL` (default `turbo`).
 - **New packages:** `boto3` (R2) and `modal` in the backend; CrisperWhisper 2.1.0 (CTranslate2), librosa 1.0.1, soundfile and onnxruntime in the pipeline image only.
 - **Logs:** ids, durations, sizes and error codes only; never transcript text or presigned links.
-- **Tests:** about 370 new, 998 in total (section 8).
+- **Tests:** about 390 new, 1015 in total (section 8).
 
 ---
 
@@ -301,7 +347,7 @@ Five new migrations in `supabase/migrations/`, applied in filename order with th
 
 ## 8. Testing and verification
 
-1. **Automated tests:** 998 backend and 241 frontend tests, all passing. The production build succeeds. The tests never load the speech model: they use hand-built word timelines and generated audio, so the suite runs in minutes.
+1. **Automated tests:** 1015 backend and 241 frontend tests, all passing. The production build succeeds. The tests never load the speech model: they use hand-built word timelines and generated audio, so the suite runs in minutes.
    - **Database tests** start a throwaway Postgres cluster, apply all migrations and check:
      - two workers claiming at once (each run goes to one);
      - heartbeat expiry, retry then fail, non-retryable failures;
@@ -414,7 +460,7 @@ Full instructions are in the README under **Setup**, Module 4 sections.
 
 **Limitations**
 
-- **Accuracy not yet measured:** the scoring thresholds are reasoned starting values, checked on a handful of real talks. The accuracy study decides whether they become `speech-v2`.
+- **Accuracy not yet measured:** speech-v2.1's thresholds were set on the team's 10 clips and the two sample talks, but before hand labelling, and 12 talks is a small set. The labelled study may adjust them again.
 - **Rule-based likely fillers:** "like", "so" and similar words are judged by position and punctuation, not meaning. They are labelled Estimated and weigh half; mid-sentence ones without a pause are missed by design.
 - **English only:** Urdu fillers are counted, but Urdu speech isn't transcribed reliably.
 - **Pitch and loudness depend on the microphone and room;** the quality banner flags poor audio but can't fix it.
@@ -428,7 +474,7 @@ Full instructions are in the README under **Setup**, Module 4 sections.
 **Next steps**
 
 1. The team records and labels the 10 clips (`docs/module-4/accuracy-study.md`). Then run `study check`, a one-clip trial of `study_app.py`, the full run (about 3 GPU minutes) and `study compare`, and add the results table to this report.
-2. Tune the thresholds if the study calls for it and publish them as `speech-v2`.
+2. Tune the thresholds again if the labelled study calls for it, and publish them as the next version.
 3. Set up the local GPU worker and run one recording through it and through Modal, comparing the results (spec 10.5).
 4. Open a pull request from `module-4` into `main`.
 5. Begin the next module. Modules 5 to 8 plug into the same job system: one more row in `analysis_module_runs` per module, and their own tab on the report.

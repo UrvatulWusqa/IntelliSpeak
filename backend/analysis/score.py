@@ -1,5 +1,5 @@
 """Speech subscores and score (spec 6.10). Every number comes from
-``analysis/scoring/speech_v1_2.yaml``; its version is stored with each result.
+``analysis/scoring/speech_v2_1.yaml``; its version is stored with each result.
 
 A subscore whose inputs couldn't be measured (no voiced frames for vocal
 variety, say) is None, and the score uses the remaining weights.
@@ -17,7 +17,7 @@ from typing import Any
 
 import yaml
 
-CONFIG_PATH = Path(__file__).resolve().parent / "scoring" / "speech_v1_2.yaml"
+CONFIG_PATH = Path(__file__).resolve().parent / "scoring" / "speech_v2_1.yaml"
 LONG_PAUSE_S = 2.0
 
 

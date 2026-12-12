@@ -375,24 +375,28 @@ How evenly the pace holds across the talk, from the pace-chart segments that con
 CV = \frac{\operatorname{std}(\text{segment wpm})}{\operatorname{mean}(\text{segment wpm})} \qquad \text{pace consistency} = \operatorname{round}\left(100 \times \operatorname{clamp}\left(1 - \frac{CV}{0.5},\ 0,\ 1\right)\right)\%
 ```
 
-A perfectly even pace gives 100%; a CV of 0.12 gives 76%; a CV of 0.5 or more gives 0%. Shown as "Pace consistency 76%", labelled Measured, with the hint "How evenly your pace held across the talk". Some variation is natural, so scoring gives full marks from 70% up. Fewer than 3 usable segments: shown as "Not enough speech to measure".
+A perfectly even pace gives 100%; a CV of 0.12 gives 76%; a CV of 0.5 or more gives 0%. Shown as "Pace consistency 76%", labelled Measured, with the hint "How evenly your pace held across the talk". Some variation is natural, so scoring gives full marks from 80% up. Fewer than 3 usable segments: shown as "Not enough speech to measure".
 
 ### 6.10 Scoring
 
-`ramp(x, a, b)` rises linearly from 0 at a to 1 at b (falling when a > b), clamped to 0..1. All numbers below live in `scoring/speech_v1_2.yaml` (version `speech-v1.2`), and each result stores the version it was scored with, so older reports keep their earlier scores.
+`ramp(x, a, b)` rises linearly from 0 at a to 1 at b (falling when a > b), clamped to 0..1. All numbers below live in `scoring/speech_v2_1.yaml` (version `speech-v2.1`), and each result stores the version it was scored with, so older reports keep their earlier scores.
 
 | Subscore | Formula | Weight |
 | --- | --- | --- |
-| Pace | 0.75 × band + 0.25 × consistency. Band = 100 between 120 and 160 wpm, falling linearly to 0 at 80 and at 210 wpm. Consistency = 100 × ramp(pace consistency %, 40, 70) | 30% |
-| Fluency | e = definite fillers/min + 0.5 × (contextual fillers + repeats + false starts + hesitations)/min. Fluency = 100 × ramp(e, 6, 0.5): full marks at 0.5 or fewer per minute, 0 at 6 or more | 35% |
-| Pausing | 100 − 50 × ramp(long mid-sentence pauses/min, 0.3, 1.5) − 30 × (1 − ramp(boundary pauses/min, 0.5, 2)) − 20 if continuity > 95%; clamped to 0..100 | 15% |
-| Vocal variety | 80 × ramp(pitch range in semitones, 2, 6) + 20 × ramp(loudness variation in dB, 4, 10) | 20% |
+| Pace | 0.75 × band + 0.25 × consistency. Band = 100 between 120 and 160 wpm, falling linearly to 0 at 90 and at 200 wpm. Consistency = 100 × ramp(pace consistency %, 50, 80) | 30% |
+| Fluency | e = definite fillers/min + 0.5 × (contextual fillers + repeats + false starts + hesitations)/min. Fluency = 100 × ramp(e, 12, 0.5): full marks at 0.5 or fewer per minute, 0 at 12 or more | 35% |
+| Pausing | 100 − 50 × ramp(long mid-sentence pauses/min, 0.3, 1.5) − 40 × (1 − ramp(boundary pauses/min, 1, 4)) − 20 if continuity > 95%; clamped to 0..100 | 15% |
+| Vocal variety | 80 × ramp(pitch range in semitones, 3, 8) + 20 × ramp(loudness variation in dB, 5, 12) | 20% |
 
-Speech score = round(0.30 × pace + 0.35 × fluency + 0.15 × pausing + 0.20 × vocal variety). With low confidence, the score is still shown, with a note that audio quality may have affected it. The thresholds are starting values; the accuracy study (10.2) adjusts them and bumps the version to `speech-v2`.
+Speech score = round(0.30 × pace + 0.35 × fluency + 0.15 × pausing + 0.20 × vocal variety). With low confidence, the score is still shown, with a note that audio quality may have affected it. The thresholds started as reasoned values; speech-v2 adjusted them on the team's study clips, speech-v2.1 calibrated the scale on the same talks, and the hand-labelled accuracy study (10.2) may adjust them again as a new version.
 
 **speech-v1.1 changes from speech-v1:** boundary pauses and openers use punctuation sentences (6.4, 6.6); the fluency ramp is 6 → 0.5 events a minute (was 8 → 1); "Slow down in faster sections" joins the recommendations, and a talk with a severity 2+ observation always gets at least one recommendation (6.12); observation quotes read You said “…” (6.11).
 
 **speech-v1.2 changes from speech-v1.1:** pitch is tracked up to 600 Hz instead of 400 (6.8). No scoring number changed; vocal variety rises only for voices that go above 400 Hz.
+
+**speech-v2 changes from speech-v1.2** (13 December 2026, from the team's 10 study clips scored before hand labelling; see `accuracy-study-preliminary.md`): fluency reaches 0 at 12 events a minute instead of 6, because 6 is about an ordinary conversational rate (roughly 6 disfluencies per 100 words) and it put 4 of the 10 talks at 0, so the score no longer told them apart; full pace marks from 110 wpm instead of 120; "Pick up the pace" below 110 wpm instead of 120 (it told talks at 118 and 119 wpm to speed up); "Prepare your transitions" from 0.6 long mid-sentence pauses a minute instead of 0.3 (it fired on 6 of the 10, including one with a pausing score of 95). The weights are unchanged. Reports scored earlier keep their speech-v1.2 (or older) scores.
+
+**speech-v2.1 changes from speech-v2** (13 December 2026, score calibration; report section 4.10): average talks scored 80 to 90, because most subscores started at or near 100. Full marks are now harder to reach in each subscore, instead of a curve on the final score, so the subscores, summary and strengths stay consistent with the score: pace band 120–160 wpm (was 110–160), 0 at 90 and 200 (was 80 and 210); consistency 50 → 80% (was 40 → 70%); fluency full at 0.5 events a minute (was 1), 0 at 12 as before; pausing takes up to 40 off below 4 boundary pauses a minute (was 30 below 2), so it reaches 100 only with pauses where sentences end; vocal variety pitch 3 → 8 semitones (was 2 → 6) and loudness 5 → 12 dB (was 4 → 10). Targets on the 12 talks: median 60–70, best 85 or more, Kendall tau-b against speech-v2's ranking 0.9 or more. Result: median 72, best 92, tau-b 0.954. The weights and every recommendation trigger are unchanged; "Vary your voice" still fires below a vocal variety of 60, which now means a narrower pitch range than before. Reports scored earlier keep their speech-v2 (or older) scores. Reproduce with `python -m analysis.dev.calibration` and `python -m analysis.dev.calibration_grid`.
 
 ### 6.11 Observations
 
@@ -421,14 +425,14 @@ Each observation is `{t, t_end, type, severity 1 to 3, positive, text, metric}`.
 | Trigger | Title | Focus area |
 | --- | --- | --- |
 | Average pace above 160 | Slow your pace | steady\_pace |
-| Average pace below 120 | Pick up the pace | steady\_pace |
+| Average pace below 110 | Pick up the pace | steady\_pace |
 | Pace consistency below 60% | Keep an even pace | steady\_pace |
 | Last segment is the fastest | Slow your close | steady\_pace |
 | A pace-chart segment (10+ words) above max(170, average × 1.2), as fast\_section | Slow down in faster sections | steady\_pace |
 | Fluency below 70 | Replace filler words | filler\_words |
 | repeated\_opener observed | Vary how you start sentences | filler\_words |
 | Boundary pauses below 1 a minute | Pause after key ideas | pausing |
-| Long mid-sentence pauses | Prepare your transitions | pausing |
+| Long mid-sentence pauses: 0.6 or more a minute | Prepare your transitions | pausing |
 | Vocal variety below 60 | Vary your voice | vocal\_variety |
 
 Rank candidates by (100 − the subscore they belong to) × that subscore's weight, keep one per focus area (the first in the table's order wins within an area), and take the top 3. **Never none while a problem shows:** if no trigger fired but an observation of severity 2 or more exists, take one recommendation from the top such observation (by severity, then size of effect): fast\_section → Slow down in faster sections, filler\_cluster → Replace filler words, repeated\_opener → Vary how you start sentences, hesitation\_pause → Prepare your transitions, monotone\_stretch → Vary your voice. The report says "No changes to suggest" only when there is no such observation. Each has a short text (at most 15 words) used when concise cues is on, and a longer one (at most 35 words) otherwise. Each also lists 2 exercises from the catalogue for that focus area at the user's level, with a link to the Exercises page.
@@ -442,7 +446,7 @@ Saved in `analysis_results.result`. Module 8 reads `status`, `score`, `subscores
 ```json
 {
   "schema": "speech-result-1",
-  "scoring_version": "speech-v1.2",
+  "scoring_version": "speech-v2.1",
   "status": "ok",
   "unavailable_reason": null,
   "duration_s": 494.2,

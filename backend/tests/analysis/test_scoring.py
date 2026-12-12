@@ -15,7 +15,7 @@ CFG = score.load_config()
 
 
 def rates(**kw) -> Rates:
-    base = dict(minutes=5.0, wpm=140, consistency=80, definite_pm=0.0, half_pm=0.0, boundary_pm=2.0,
+    base = dict(minutes=5.0, wpm=140, consistency=80, definite_pm=0.0, half_pm=0.0, boundary_pm=4.0,
                 long_mid_pm=0.0, continuity=80, pitch_st=6.0, loudness_db=10.0)
     return Rates(**{**base, **kw})
 
@@ -28,34 +28,39 @@ def test_ramp_rises_falls_and_clamps():
     assert ramp(3, 3, 3) == 1 and ramp(2, 3, 3) == 0
 
 
-@pytest.mark.parametrize("wpm, band", [(120, 100), (160, 100), (140, 100), (100, 50), (80, 0), (60, 0),
-                                       (185, 50), (210, 0), (230, 0)])
+# speech-v2.1: full marks from 120 to 160 wpm, 0 at 90 and 200 (speech-v2: 110 to 160, 0 at 80 and 210).
+@pytest.mark.parametrize("wpm, band", [(120, 100), (160, 100), (140, 100), (105, 50), (110, 200 / 3), (90, 0),
+                                       (60, 0), (180, 50), (200, 0), (230, 0)])
 def test_pace_band(wpm, band):
-    assert score.pace(rates(wpm=wpm, consistency=70), CFG) == round(0.75 * band + 25)
+    assert score.pace(rates(wpm=wpm, consistency=80), CFG) == round(0.75 * band + 25)
 
 
-@pytest.mark.parametrize("consistency, part", [(40, 0), (55, 50), (70, 100), (95, 100), (20, 0)])
+# speech-v2.1: consistency gives full marks from 80% (was 70%), none at 50% or below (was 40%).
+@pytest.mark.parametrize("consistency, part", [(50, 0), (65, 50), (80, 100), (95, 100), (20, 0)])
 def test_pace_consistency_part(consistency, part):
     assert score.pace(rates(consistency=consistency), CFG) == round(75 + 0.25 * part)
 
 
 def test_pace_without_consistency_uses_the_band_alone():
-    assert score.pace(rates(wpm=100, consistency=None), CFG) == 50
+    assert score.pace(rates(wpm=105, consistency=None), CFG) == 50
     assert score.pace(rates(wpm=None), CFG) is None
 
 
-# speech-v1.1: full marks at 0.5 events a minute or fewer, 0 at 6 or more.
-@pytest.mark.parametrize("definite, half, expected", [(0.5, 0, 100), (0.2, 0, 100), (6, 0, 0), (8, 0, 0),
-                                                      (3.25, 0, 50), (0, 6.5, 50), (1, 0, round(100 * 5 / 5.5)),
-                                                      (2, 2, round(100 * 3 / 5.5))])
+# speech-v2.1: full marks at 0.5 events a minute or fewer (speech-v2: 1), 0 at 12 or more.
+@pytest.mark.parametrize("definite, half, expected", [(0.5, 0, 100), (0, 0, 100), (1, 0, round(100 * 11 / 11.5)),
+                                                      (12, 0, 0), (14, 0, 0), (6.25, 0, 50), (0, 12.5, 50),
+                                                      (2, 0, round(100 * 10 / 11.5)), (3, 3, round(100 * 7.5 / 11.5)),
+                                                      (6, 0, round(100 * 6 / 11.5))])
 def test_fluency(definite, half, expected):
     assert score.fluency(rates(definite_pm=definite, half_pm=half), CFG) == expected
 
 
+# speech-v2.1: full marks need 4 boundary pauses a minute; with 1 or fewer, 40 off (speech-v2: 2, 30 off).
 @pytest.mark.parametrize("kw, expected", [
     ({}, 100),
-    ({"boundary_pm": 0.5}, 70),
-    ({"boundary_pm": 1.25}, 85),
+    ({"boundary_pm": 1}, 60),
+    ({"boundary_pm": 0.5}, 60),
+    ({"boundary_pm": 2.5}, 80),
     ({"long_mid_pm": 1.5}, 50),
     ({"long_mid_pm": 0.9}, 75),
     ({"continuity": 96}, 80),
@@ -66,8 +71,9 @@ def test_pausing(kw, expected):
     assert score.pausing(rates(**kw), CFG) == expected
 
 
-@pytest.mark.parametrize("st, db, expected", [(6, 10, 100), (2, 4, 0), (4, 7, 50), (8, 2, 80), (1, 12, 20),
-                                              (4, None, 40)])
+# speech-v2.1: pitch 3 -> 8 semitones (was 2 -> 6), loudness 5 -> 12 dB (was 4 -> 10).
+@pytest.mark.parametrize("st, db, expected", [(8, 12, 100), (3, 5, 0), (5.5, 8.5, 50), (10, 2, 80), (1, 14, 20),
+                                              (5.5, None, 40)])
 def test_vocal_variety(st, db, expected):
     assert score.vocal_variety(rates(pitch_st=st, loudness_db=db), CFG) == expected
 
@@ -85,7 +91,7 @@ def test_the_weighted_total_and_missing_subscores():
 
 
 def test_the_settings_file_has_the_version_and_weights_that_sum_to_one():
-    assert CFG["version"] == "speech-v1.2"
+    assert CFG["version"] == "speech-v2.1"
     assert sum(CFG["weights"].values()) == pytest.approx(1.0)
 
 
@@ -261,7 +267,8 @@ def test_each_trigger_fires_on_its_case_only():
     good = {"pace": 100, "fluency": 100, "pausing": 100, "vocal_variety": 100}
     assert triggers(calm, good, rates()) == []
     assert triggers(make_measures(wpm=170), good, rates()) == ["slow_pace"]
-    assert triggers(make_measures(wpm=110), good, rates()) == ["raise_pace"]
+    assert triggers(make_measures(wpm=105), good, rates()) == ["raise_pace"]
+    assert triggers(make_measures(wpm=115), good, rates()) == []  # speech-v2: only below 110
     assert triggers(make_measures(consistency=50), good, rates()) == ["even_pace"]
     last_fast = make_measures(segments=[seg(0, 130), seg(1, 130), seg(2, 150)], fastest=2)
     assert triggers(last_fast, good, rates()) == ["slow_close"]
@@ -269,7 +276,8 @@ def test_each_trigger_fires_on_its_case_only():
     opener = [{"type": "repeated_opener", "text": "You said “So” to start three sentences in a row"}]
     assert triggers(calm, good, rates(), opener) == ["vary_openers"]
     assert triggers(calm, good, rates(boundary_pm=0.8)) == ["pause_after_ideas"]
-    assert triggers(calm, good, rates(long_mid_pm=0.4)) == ["prepare_transitions"]
+    assert triggers(calm, good, rates(long_mid_pm=0.6)) == ["prepare_transitions"]
+    assert triggers(calm, good, rates(long_mid_pm=0.4)) == []  # speech-v2: from 0.6 a minute
     assert triggers(calm, {**good, "vocal_variety": 50}, rates(pitch_st=3.0)) == ["vary_voice"]
     # a section above max(170, average x 1.2) that isn't the last one
     middle_fast = make_measures(segments=[seg(0, 130), seg(1, 180), seg(2, 130)], fastest=1)
@@ -319,7 +327,7 @@ def test_every_text_fits_its_length_limit():
     m = make_measures(wpm=170, consistency=50, segments=[seg(0, 130), seg(1, 130), seg(2, 210)], fastest=2,
                       pauses=[pause(20, 2.5, False)], fillers=[filler(5)])
     opener = [{"type": "repeated_opener", "text": "You said “Basically” to start four sentences in a row"}]
-    cands = feedback._candidates(m, ALL_WEAK, rates(boundary_pm=0.5, long_mid_pm=0.5, pitch_st=2.5), opener, CFG)
+    cands = feedback._candidates(m, ALL_WEAK, rates(boundary_pm=0.5, long_mid_pm=0.7, pitch_st=2.5), opener, CFG)
     assert len(cands) == 9  # all but raise_pace (pace can't be both fast and slow)
     count = lambda text: len(re.findall(r"[\w’'-]+", text))  # noqa: E731
     for key, _, title, short, long in cands:
@@ -329,7 +337,7 @@ def test_every_text_fits_its_length_limit():
 
 def test_one_recommendation_per_area_ranked_by_weighted_gap():
     m = make_measures(wpm=170, pauses=[pause(20, 2.5, False)])
-    recs = feedback.recommendations(m, ALL_WEAK, rates(boundary_pm=0.5, long_mid_pm=0.5, pitch_st=2.5), [],
+    recs = feedback.recommendations(m, ALL_WEAK, rates(boundary_pm=0.5, long_mid_pm=0.7, pitch_st=2.5), [],
                                     cfg=CFG)
     # gaps x weights: fluency 60*.35=21, pace 50*.30=15, pausing 70*.15=10.5, vocal 80*.20=16
     assert [r["area"] for r in recs] == ["filler_words", "vocal_variety", "steady_pace"]
@@ -386,7 +394,7 @@ def test_the_result_follows_the_contract_and_feeds_module_2():
                 "quality", "metrics", "fillers_by_word", "pace_segments", "subscores", "score", "summary",
                 "strengths", "observations", "recommendations"):
         assert key in r, key
-    assert (r["schema"], r["status"], r["scoring_version"]) == ("speech-result-1", "ok", "speech-v1.2")
+    assert (r["schema"], r["status"], r["scoring_version"]) == ("speech-result-1", "ok", "speech-v2.1")
     assert r["subscores"]["vocal_variety"] is None and r["score"] is not None
     assert r["quality"]["confidence"] == "high"
     assert {"pitch_variation", "pitch_range", "loudness_variation"}.isdisjoint(r["metrics"])  # no voice given

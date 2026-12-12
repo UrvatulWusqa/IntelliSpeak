@@ -1,6 +1,6 @@
 # Module 4 accuracy study: how to record and label the clips
 
-This study measures how well the speech analysis finds fillers, pauses and pace. It compares plain Whisper with CrisperWhisper on 10 short talks that we label by hand (spec 10.2). The results go in the evaluation chapter. They also tell us whether the scoring thresholds need adjusting, which would become `speech-v2`.
+This study measures how well the speech analysis finds fillers, pauses and pace. It compares plain Whisper with CrisperWhisper on 10 short talks that we label by hand (spec 10.2). The results go in the evaluation chapter. They also tell us whether the scoring thresholds need adjusting again (speech-v2 already adjusted them on these clips before labelling).
 
 **What you do:** record 10 talks, mark the fillers, repeats and pauses in Audacity, and type what was said. **What the scripts do:** transcribe each clip with both models, run both through the app's own rules, and compare them with your labels.
 
@@ -13,7 +13,6 @@ Record **10 talks of 2 to 3 minutes each**.
 | Mix to aim for | Why |
 | --- | --- |
 | At least 4 different speakers | So the results aren't about one voice |
-| Both lower and higher voices (for example 5 and 5) | Pitch tracking is checked on both |
 | 3 or 4 talks with deliberate fillers ("um", "uh", "like", "you know", "so") | So there are enough fillers to measure recall |
 | 3 talks in a noisy room (café, corridor, fan or music in the background) | The real-world case |
 | The rest in a quiet room, spoken naturally | The normal case |
@@ -87,11 +86,11 @@ Create `samples/study/manifest.csv` with one row per clip. A template is in [acc
 | Column | Values |
 | --- | --- |
 | `clip` | `clip01` … (the file name without `.wav`) |
-| `speaker` | A code such as `S1`, `S2`, never a name |
-| `voice` | `lower` or `higher` |
 | `room` | `quiet` or `noisy` |
 | `deliberate_fillers` | `yes` or `no` |
 | `notes` | Anything unusual, such as unsure labels or a background noise |
+
+Older manifests also have `speaker` and `voice` columns. The study ignores them: those labels were unreliable.
 
 ## 6. Check, transcribe and compare
 
@@ -104,7 +103,7 @@ modal run --env dev modal_app/study_app.py                            # the rest
 python -m analysis.dev.study compare                                  # writes docs/module-4/accuracy-study-results.md
 ```
 
-- **`check`** lists problems (a missing file, the wrong WAV format, a label it can't read) and notes (fewer than 10 clips, no noisy room, only one voice type). Fix the problems before transcribing.
+- **`check`** lists problems (a missing file, the wrong WAV format, a label it can't read) and notes (fewer than 10 clips, no noisy room). Fix the problems before transcribing.
 - **Transcribing** uses our Modal credit: about 3 GPU minutes for all 10 clips (under $0.05), plus a one-off build of the plain-Whisper image. Each transcript is saved in `backend/analysis/dev/transcripts/` (git-ignored), and a clip that already has one is never sent again.
 - **`compare`** runs on the laptop and costs nothing, so it can be rerun after fixing a label. It writes a results table with numbers only, which is safe to commit.
 
@@ -120,4 +119,4 @@ python -m analysis.dev.study compare                                  # writes d
 
 Both models' transcripts go through exactly the same filler, repeat and pause rules as the app. So the gap between the two columns is the effect of verbatim transcription: plain Whisper tends to leave fillers out, which shows up as low filler recall. A detection matches a label when the two overlap once each is widened by 0.25 s (0.15 s for pauses), one to one.
 
-If a target is missed, or the scores look too strict or too lenient for the labelled talks, the thresholds in `backend/analysis/scoring/speech_v1_2.yaml` are adjusted and published as `speech-v2`.
+If a target is missed, or the scores look too strict or too lenient for the labelled talks, the thresholds in `backend/analysis/scoring/speech_v2_1.yaml` are adjusted and published as the next version.
