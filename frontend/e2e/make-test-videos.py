@@ -3,8 +3,9 @@
     backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py
 
 Writes to frontend/e2e/fixtures/ (git-ignored): a moving colour pattern with a
-tone that stops and starts, in the formats the Upload page takes, plus a video
-with no sound and one over 10 minutes.
+tone that stops and starts, in the formats the Upload page takes (each just over
+the 2-minute minimum, at a low frame rate so Edge compresses them quickly), plus
+a video with no sound, one under 2 minutes and one over 10 minutes.
 """
 from fractions import Fraction
 from pathlib import Path
@@ -73,12 +74,13 @@ def write(name, *, seconds, size, fps, vcodec, acodec=None, rate=48000, channels
 
 def main():
     OUT.mkdir(exist_ok=True)
-    write("talk-1080p.mp4", seconds=8, size=(1920, 1080), fps=30, vcodec="libx264", acodec="aac",
+    write("talk-1080p.mp4", seconds=125, size=(1920, 1080), fps=10, vcodec="libx264", acodec="aac",
           options={"preset": "veryfast"})
-    write("talk.mov", seconds=5, size=(640, 360), fps=25, vcodec="libx264", acodec="aac",
+    write("talk.mov", seconds=122, size=(640, 360), fps=10, vcodec="libx264", acodec="aac",
           options={"preset": "veryfast"})
-    write("talk.webm", seconds=5, size=(640, 360), fps=25, vcodec="libvpx", acodec="libopus")
-    write("silent.mp4", seconds=4, size=(640, 360), fps=25, vcodec="libx264", options={"preset": "veryfast"})
+    write("talk.webm", seconds=122, size=(640, 360), fps=10, vcodec="libvpx", acodec="libopus")
+    write("silent.mp4", seconds=125, size=(64, 64), fps=1, vcodec="libx264", options={"preset": "veryfast"})
+    write("short.mp4", seconds=90, size=(64, 64), fps=1, vcodec="libx264", acodec="aac", options={"preset": "veryfast"})
     write("eleven-minutes.mp4", seconds=660, size=(64, 64), fps=1, vcodec="libx264", options={"preset": "veryfast"})
 
 

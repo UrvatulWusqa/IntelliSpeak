@@ -6,6 +6,7 @@ describe('upload messages', () => {
     expect(uploadErrorMessage('file_type_invalid')).toMatch(/MP4, MOV or WebM/);
     expect(uploadErrorMessage('not_found')).toMatch(/recording/);
     expect(uploadErrorMessage('too_long')).toMatch(/10 minutes/);
+    expect(uploadErrorMessage('too_short')).toMatch(/at least 2 minutes/);
   });
 
   it('falls back to the shared messages', () => {

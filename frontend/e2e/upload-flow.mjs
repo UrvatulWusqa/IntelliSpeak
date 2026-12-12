@@ -183,6 +183,9 @@ for (const size of [{ name: '1366', width: 1366, height: 900 }, { name: '390', w
   await choose(page, 'eleven-minutes.mp4', 'video/mp4');
   await page.getByText('Recordings can be up to 10 minutes').waitFor();
   check(true, `${size.name}: an 11-minute video is refused`);
+  await choose(page, 'short.mp4', 'video/mp4');
+  await page.getByText('Recordings need to be at least 2 minutes long').waitFor();
+  check(true, `${size.name}: a 90-second video is refused`);
   await choose(page, 'silent.mp4', 'video/mp4');
   await page.getByText('This video has no sound track').waitFor();
   check(true, `${size.name}: a video with no sound is refused`);
@@ -192,7 +195,7 @@ for (const size of [{ name: '1366', width: 1366, height: 900 }, { name: '390', w
 
   // A good file (FR4.1.1, 4.1.3 to 4.1.7).
   await choose(page, 'talk-1080p.mp4', 'video/mp4');
-  await page.getByText('0:08 ·').waitFor();
+  await page.getByText('2:05 ·').waitFor();
   check(await page.getByLabel('Title').inputValue() === 'talk-1080p', `${size.name}: the title comes from the file name`);
   const button = page.getByRole('button', { name: /Upload & analyze/ });
   check(await button.isDisabled(), `${size.name}: Upload & analyze waits for consent`);
@@ -224,14 +227,14 @@ for (const size of [{ name: '1366', width: 1366, height: 900 }, { name: '390', w
     await pill.click();
     await page.waitForURL('**/upload');
   }
-  await page.getByText('Your recording is being analysed').waitFor({ timeout: 120_000 });
+  await page.getByText('Your recording is being analysed').waitFor({ timeout: 300_000 });
   const totalSeconds = (Date.now() - started) / 1000;
   await page.screenshot({ path: `${OUT}upload-${size.name}-done.png`, fullPage: true });
 
   const c = sent.create || {};
   check(c.title === 'Mid evaluation run-through' && c.presentation_id === DECK && c.consent === true,
     `${size.name}: create sends title, reference script and consent`);
-  check(Math.abs((c.duration_s || 0) - 8) < 0.2, `${size.name}: create sends the measured length (${c.duration_s} s)`);
+  check(Math.abs((c.duration_s || 0) - 125) < 0.2, `${size.name}: create sends the measured length (${c.duration_s} s)`);
   const wav = wavFacts(sent.puts['audio.wav']?.body);
   check(wav && wav.format === 1 && wav.channels === 1 && wav.rate === 16000 && wav.bits === 16,
     `${size.name}: the audio is 16 kHz mono 16-bit PCM (${JSON.stringify(wav)})`);
@@ -253,7 +256,7 @@ for (const size of [{ name: '1366', width: 1366, height: 900 }, { name: '390', w
       await new Promise((r, j) => { v.onloadedmetadata = r; v.onerror = j; });
       return { w: v.videoWidth, h: v.videoHeight, d: v.duration };
     }, [...sent.puts['video.mp4'].body]);
-    check(dims.w === 1280 && dims.h === 720 && Math.abs(dims.d - 8) < 0.3, `${size.name}: the copy is 1280x720 and 8 s (${JSON.stringify(dims)})`);
+    check(dims.w === 1280 && dims.h === 720 && Math.abs(dims.d - 125) < 0.3, `${size.name}: the copy is 1280x720 and 125 s (${JSON.stringify(dims)})`);
   } else {
     console.log(`note ${size.name}: this browser can't encode H.264, so the original was uploaded`);
   }
@@ -269,12 +272,12 @@ for (const [name, mime] of [['talk.mov', 'video/quicktime'], ['talk.webm', 'vide
   const { context, page, sent, errors } = await open({ width: 1366, height: 900 });
   await page.goto(`${BASE}/upload`);
   await choose(page, name, mime);
-  await page.getByText('0:05 ·').waitFor();
+  await page.getByText('2:02 ·').waitFor();
   await page.getByLabel(/I agree/).check();
   await page.getByRole('button', { name: /Upload & analyze/ }).click();
-  await page.getByText('Your recording is being analysed').waitFor({ timeout: 120_000 });
+  await page.getByText('Your recording is being analysed').waitFor({ timeout: 300_000 });
   const wav = wavFacts(sent.puts['audio.wav']?.body);
-  check(wav && wav.rate === 16000 && wav.channels === 1 && Math.abs(wav.seconds - 5) < 0.2, `${name}: audio extracted (${wav?.seconds?.toFixed(2)} s)`);
+  check(wav && wav.rate === 16000 && wav.channels === 1 && Math.abs(wav.seconds - 122) < 0.2, `${name}: audio extracted (${wav?.seconds?.toFixed(2)} s)`);
   check(!(await page.locator('.alert-warning').count()), `${name}: the video uploaded (${sent.create?.compressed ? 'compressed' : 'original'})`);
   check(!errors.length, `${name}: no page errors (${errors.join('; ')})`);
   await context.close();
@@ -289,7 +292,7 @@ for (const [name, mime] of [['talk.mov', 'video/quicktime'], ['talk.webm', 'vide
   await paused.waitFor();
   check(true, 'allowance used up: the page says when it resets');
   await choose(page, 'talk.webm', 'video/webm');
-  await page.getByText('0:05 ·').waitFor();
+  await page.getByText('2:02 ·').waitFor();
   await page.getByLabel(/I agree/).check();
   check(await page.getByRole('button', { name: /Upload & analyze/ }).isDisabled(), 'allowance used up: Upload & analyze is disabled');
   check(!sent.order.some((o) => o.startsWith('POST')), 'allowance used up: nothing is sent');
@@ -303,7 +306,7 @@ for (const [name, mime] of [['talk.mov', 'video/quicktime'], ['talk.webm', 'vide
   await page.locator('.alert-info', { hasText: '5 analyses left until 1 January.' }).waitFor();
   check(true, 'allowance low: a note says how many are left');
   await choose(page, 'talk.webm', 'video/webm');
-  await page.getByText('0:05 ·').waitFor();
+  await page.getByText('2:02 ·').waitFor();
   await page.getByLabel(/I agree/).check();
   await page.getByRole('button', { name: /Upload & analyze/ }).click();
   const busy = page.locator('.alert-error', { hasText: 'Analysis is paused until 1 January, when the monthly allowance resets.' });
@@ -321,7 +324,7 @@ for (const [name, mime] of [['talk.mov', 'video/quicktime'], ['talk.webm', 'vide
   await page.goto(`${BASE}/dashboard`);
   await page.getByRole('link', { name: 'Upload video' }).first().click();
   await choose(page, 'talk.webm', 'video/webm');
-  await page.getByText('0:05 ·').waitFor();
+  await page.getByText('2:02 ·').waitFor();
   await page.getByLabel(/I agree/).check();
   await page.getByRole('button', { name: /Upload & analyze/ }).click();
   await page.getByText(/Uploading audio/).first().waitFor({ timeout: 60_000 });

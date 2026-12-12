@@ -30,7 +30,7 @@ const SIZES = [
 const PAGES = [
   { name: 'upload-empty', path: '/upload', ready: (p) => p.getByText('Drop your presentation video here'),
     usage: { runner: 'modal', used: 115, limit: 120, resets_at: '2027-01-01T00:00:00Z' } },
-  { name: 'upload-form', path: '/upload', ready: (p) => p.getByText('0:05 ·'),
+  { name: 'upload-form', path: '/upload', ready: (p) => p.getByText('2:02 ·'),
     before: (p) => p.locator('input[type=file]').setInputFiles(WEBM) },
   { name: 'upload-paused', path: '/upload', ready: (p) => p.getByText('Analysis is paused until 1 January'),
     usage: { runner: 'modal', used: 120, limit: 120, resets_at: '2027-01-01T00:00:00Z' } },

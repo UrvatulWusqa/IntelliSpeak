@@ -9,7 +9,7 @@
 // before transcription, the session fails with a notification, and the result
 // row says why.
 //
-// Use a 30- to 60-second clip: one speech run on Modal's T4 costs a few cents
+// Use a clip just over the 2-minute minimum (uploads under 2 minutes are refused): one speech run on Modal's T4 costs a few cents
 // of the monthly credit. What it does:
 //   1. Uses the app on http://localhost:5173 (the only origin the bucket's CORS
 //      allows), starting it if it isn't running, and the backend on

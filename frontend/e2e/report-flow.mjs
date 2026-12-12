@@ -4,7 +4,7 @@
 // redirect and the Dashboard links. Supabase (REST and the Realtime socket),
 // the API and R2 are answered here, so nothing reaches a real project.
 //
-//   1. backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py   (talk-1080p.mp4, 8 s, for playback)
+//   1. backend/.venv/Scripts/python.exe frontend/e2e/make-test-videos.py   (talk-1080p.mp4, 2:05, for playback)
 //   2. Start the app as for editor-layout.mjs (port 5199, mock hosts)
 //   3. node e2e/report-flow.mjs            (screenshots go to e2e/screenshots/)
 

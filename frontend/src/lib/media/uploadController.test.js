@@ -7,8 +7,8 @@ const NOW = Date.parse('2026-12-07T10:00:00Z');
 const later = (s) => new Date(NOW + s * 1000).toISOString();
 const link = (name, expiresIn = 900) => ({ url: `https://r2/${name}`, method: 'PUT', headers: { 'Content-Type': 'x' }, expires_at: later(expiresIn) });
 const VIDEO = { name: 'My talk.mov', type: 'video/quicktime', size: 50 * 1024 * 1024 };
-const INFO = { duration: 90.2, hasAudio: true, hasVideo: true, width: 1920, height: 1080, fps: 30, canCompress: true };
-const WAV = new Blob([makeWav({ seconds: 90.25 })], { type: 'audio/wav' });
+const INFO = { duration: 150.2, hasAudio: true, hasVideo: true, width: 1920, height: 1080, fps: 30, canCompress: true };
+const WAV = new Blob([makeWav({ seconds: 150.25 })], { type: 'audio/wav' });
 const SMALL_MP4 = { size: 12 * 1024 * 1024, type: 'video/mp4' };
 
 function setup({ info = INFO, wav = WAV, compressedVideo = SMALL_MP4, videoLink = link('video'), post = {}, put } = {}) {
@@ -82,10 +82,13 @@ describe('choosing a file', () => {
     expect(t.workers[0].terminate).toHaveBeenCalled();
   });
 
-  it('reports a long, silent or unreadable video', async () => {
+  it('reports a long, short, silent or unreadable video', async () => {
     let t = setup({ info: { ...INFO, duration: 700 } });
     await t.ctl.choose(VIDEO);
     expect(t.ctl.getState()).toMatchObject({ status: 'idle', error: 'too_long', file: null });
+    t = setup({ info: { ...INFO, duration: 95 } });
+    await t.ctl.choose(VIDEO);
+    expect(t.ctl.getState()).toMatchObject({ status: 'idle', error: 'too_short', file: null });
     t = setup({ info: { ...INFO, hasAudio: false } });
     await t.ctl.choose(VIDEO);
     expect(t.ctl.getState().error).toBe('no_audio');
@@ -111,7 +114,7 @@ describe('upload and analyse', () => {
       ['post', '/api/recordings/s1/video-complete'],
     ]);
     expect(t.api.post.mock.calls[0][1]).toEqual({
-      title: 'My talk', presentation_id: 'p1', duration_s: 90.25, consent: true, video_mime: 'video/mp4', compressed: true,
+      title: 'My talk', presentation_id: 'p1', duration_s: 150.25, consent: true, video_mime: 'video/mp4', compressed: true,
     });
     expect(t.put.mock.calls[0][0].body).toBe(WAV);
     expect(t.put.mock.calls[1][0].body).toBe(SMALL_MP4);

@@ -21,7 +21,7 @@ OTHER = "22222222-2222-4222-8222-222222222222"
 DECK = "44444444-4444-4444-8444-444444444444"
 
 
-def wav_header(seconds=60.0, channels=1, rate=16_000, bits=16, list_chunk=False, data_size=None):
+def wav_header(seconds=150.0, channels=1, rate=16_000, bits=16, list_chunk=False, data_size=None):
     data = int(seconds * rate * channels * bits // 8)
     fmt = struct.pack("<4sIHHIIHH", b"fmt ", 16, 1, channels, rate, rate * channels * bits // 8, channels * bits // 8, bits)
     extra = struct.pack("<4sI", b"LIST", 4) + b"INFO" if list_chunk else b""
@@ -149,14 +149,14 @@ def api(monkeypatch):
     config.get_settings.cache_clear()
 
 
-BODY = {"title": "Team update", "duration_s": 60.0, "consent": True, "video_mime": "video/mp4", "compressed": True}
+BODY = {"title": "Team update", "duration_s": 150.0, "consent": True, "video_mime": "video/mp4", "compressed": True}
 
 
 def create(client, **changes):
     return client.post("/api/recordings", json={**BODY, **changes})
 
 
-def upload_audio(storage, session, seconds=60.0, **kw):
+def upload_audio(storage, session, seconds=150.0, **kw):
     header, size = wav_header(seconds, **kw)
     storage.put(session["audio_key"], "audio/wav", header, size=len(header) + size)
 
@@ -174,7 +174,7 @@ def test_create_makes_a_pending_upload_session_and_two_locked_links(api):
     assert session["video_key"] == f"{USER}/{sid}/video.mp4"
     assert (session["status"], session["media_status"], session["session_type"]) == ("pending", "pending", "upload")
     assert session["recording_consent"] is True and "deleted after 14 days" in session["recording_consent_text"]
-    assert session["presentation_id"] == DECK and session["duration_seconds"] == 60.0
+    assert session["presentation_id"] == DECK and session["duration_seconds"] == 150.0
     assert session["retention_expires_at"] > session["recording_consent_at"]
     assert storage.signed == [(session["audio_key"], "audio/wav", 900), (session["video_key"], "video/mp4", 900)]
     assert body["audio_upload"]["method"] == "PUT"
@@ -190,6 +190,8 @@ def test_an_uncompressed_original_keeps_its_type_in_the_key(api):
 @pytest.mark.parametrize("changes, status, code", [
     ({"consent": False}, 422, "consent_required"),
     ({"duration_s": 600.5}, 422, "too_long"),
+    ({"duration_s": 119.4}, 422, "too_short"),
+    ({"duration_s": 60.0}, 422, "too_short"),
     ({"title": "  "}, 422, "validation_error"),
     ({"title": "x" * 121}, 422, "validation_error"),
     ({"video_mime": "video/avi"}, 422, "validation_error"),
@@ -201,6 +203,13 @@ def test_create_refuses_bad_requests(api, changes, status, code):
     res = create(client, **changes)
     assert (res.status_code, res.json()["code"]) == (status, code)
     assert store.sessions == {} and storage.signed == []
+
+
+def test_lengths_shown_as_two_and_ten_minutes_are_taken(api):
+    client, store, _, _, _ = api
+    assert create(client, duration_s=119.6).status_code == 201  # the page rounds it to 2:00
+    assert create(client, duration_s=600.0).status_code == 201
+    assert len(store.sessions) == 2
 
 
 def test_someone_elses_presentation_is_not_found(api):
@@ -229,13 +238,13 @@ def test_needs_sign_in(api):
 def test_audio_complete_checks_the_wav_queues_and_dispatches_the_run(api):
     client, store, storage, dispatcher, _ = api
     sid = create(client).json()["session_id"]
-    upload_audio(storage, store.sessions[sid], seconds=59.2, list_chunk=True)
+    upload_audio(storage, store.sessions[sid], seconds=149.2, list_chunk=True)
     res = client.post(f"/api/recordings/{sid}/audio-complete")
     assert (res.status_code, res.json()) == (202, {"analysis_status": "queued"})
     session = store.sessions[sid]
     assert (session["media_status"], session["status"], session["progress"], session["progress_label"]) == (
         "audio_ready", "processing", 5, "Waiting to start")
-    assert session["duration_seconds"] == 59.2 and session["audio_bytes"] > 1_000_000
+    assert session["duration_seconds"] == 149.2 and session["audio_bytes"] > 1_000_000
     assert store.runs == {(sid, "speech"): "run-1"} and dispatcher.runs == ["run-1"]
     # A second call is refused and starts nothing.
     assert client.post(f"/api/recordings/{sid}/audio-complete").json()["code"] == "invalid_state"
@@ -258,10 +267,12 @@ def test_missing_audio_is_upload_missing_and_keeps_the_session_pending(api):
     ("not_wav", 422, "audio_invalid"),
     ("duration_mismatch", 422, "audio_invalid"),
     ("over_ten_minutes", 422, "too_long"),
+    ("under_two_minutes", 422, "too_short"),
 ])
 def test_bad_audio_is_refused_and_deleted(api, kind, status, code):
     client, store, storage, dispatcher, _ = api
-    sid = create(client, duration_s=600 if kind == "over_ten_minutes" else 60).json()["session_id"]
+    length = {"over_ten_minutes": 600, "under_two_minutes": 120}.get(kind, 150)
+    sid = create(client, duration_s=length).json()["session_id"]
     key = store.sessions[sid]["audio_key"]
     if kind == "too_big":
         storage.put(key, "audio/wav", wav_header()[0], size=21 * 1024 * 1024)
@@ -275,9 +286,11 @@ def test_bad_audio_is_refused_and_deleted(api, kind, status, code):
     elif kind == "not_wav":
         storage.put(key, "audio/wav", b"ID3" + b"\0" * 100)
     elif kind == "duration_mismatch":
-        upload_audio(storage, store.sessions[sid], seconds=50)
+        upload_audio(storage, store.sessions[sid], seconds=140)
     elif kind == "over_ten_minutes":
         upload_audio(storage, store.sessions[sid], seconds=605)
+    elif kind == "under_two_minutes":
+        upload_audio(storage, store.sessions[sid], seconds=117)
     res = client.post(f"/api/recordings/{sid}/audio-complete")
     assert (res.status_code, res.json()["code"]) == (status, code)
     assert key in storage.deleted and key not in storage.objects

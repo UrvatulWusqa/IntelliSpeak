@@ -31,6 +31,8 @@ from app.services.supabase_gateway import SupabaseUnavailable
 logger = logging.getLogger(__name__)
 
 MAX_SECONDS = 600
+MIN_SECONDS = 120   # shorter talks give too little speech to measure pace, pauses and voice
+LENGTH_GRACE_S = 0.5  # what the Upload page shows as 2:00 (it rounds) is accepted
 UPLOAD_LINK_S = 15 * 60
 PLAYBACK_LINK_S = 60 * 60
 SAMPLE_RATE = 16_000
@@ -179,6 +181,8 @@ async def create(store: RecordingStore, storage: RecordingStorage, settings: Set
         raise AppError(422, "consent_required")
     if request.duration_s > MAX_SECONDS:
         raise AppError(422, "too_long")
+    if request.duration_s < MIN_SECONDS - LENGTH_GRACE_S:
+        raise AppError(422, "too_short")
     await check_allowance(store, settings)
     presentation_id = str(request.presentation_id) if request.presentation_id else None
     try:
@@ -250,6 +254,8 @@ async def audio_complete(store: RecordingStore, storage: RecordingStorage, dispa
         expected = float(session["duration_seconds"] or 0)
         if seconds > MAX_SECONDS + DURATION_TOLERANCE_S:
             raise await _reject(storage, key, session_id, "too_long", 422)
+        if seconds < MIN_SECONDS - LENGTH_GRACE_S - DURATION_TOLERANCE_S:
+            raise await _reject(storage, key, session_id, "too_short", 422)
         if abs(seconds - expected) > DURATION_TOLERANCE_S:
             raise await _reject(storage, key, session_id, "audio_invalid", 422)
     except StorageUnavailable as exc:

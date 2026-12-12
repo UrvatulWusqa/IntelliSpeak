@@ -11,7 +11,7 @@
 
 Module 4 is built in all nine phases of the build plan (spec 10.4). The 10.2 accuracy study is the exception: its tooling is ready, and it runs once the team has recorded the clips. The module covers:
 
-- **Upload Recording (M7):** the user drops a video of up to 10 minutes. The browser extracts a 16 kHz WAV and uploads it first, so analysis starts at once. It then compresses the video to 720p and uploads it to a private Cloudflare R2 bucket.
+- **Upload Recording (M7):** the user drops a video of 2 to 10 minutes. The browser extracts a 16 kHz WAV and uploads it first, so analysis starts at once. It then compresses the video to 720p and uploads it to a private Cloudflare R2 bucket.
 - **Analysis jobs:** one run per analysis module, built once for Modules 5 to 8 as well. They have retries, live progress, notifications, a watchdog and a monthly cap on Modal use. Each run can go to Modal (dev or main environment) or to a local GPU worker, using the same pipeline code.
 - **Speech analysis:**
   - a verbatim transcript with word times from CrisperWhisper turbo on a T4 GPU;
@@ -25,7 +25,7 @@ Module 4 is built in all nine phases of the build plan (spec 10.4). The 10.2 acc
 
 | Check | Result |
 | --- | --- |
-| Backend tests (pytest) | 994 passed (627 before Module 4), including database tests on a throwaway Postgres |
+| Backend tests (pytest) | 998 passed (627 before Module 4), including database tests on a throwaway Postgres |
 | Frontend tests (vitest) | 241 passed (182 before Module 4) |
 | Frontend production build | Succeeds; the video library loads only in its worker |
 | Mocked browser checks | Upload flow, report flow (65 checks), Module 2 layout (35 combinations) and the new Module 4 layout check (55 combinations) all pass |
@@ -53,7 +53,7 @@ Decisions in the specification (section 1):
 | Speech recognition | CrisperWhisper in verbatim mode, so fillers, repeats and false starts are kept; model size chosen by a benchmark |
 | Where models run | Modal (free plan) in development and deployment; the laptop's RTX A1000 as the fallback; one setting, `ANALYSIS_RUNNER` |
 | Video storage | Cloudflare R2, private bucket, presigned links |
-| Upload size | Compressed to 720p in the browser (WebCodecs, Mediabunny); at most 10 minutes |
+| Upload size | Compressed to 720p in the browser (WebCodecs, Mediabunny); 2 to 10 minutes long |
 | Audio | The browser extracts a 16 kHz mono WAV and uploads it first; the server needs no ffmpeg |
 | Filler safety net | Voiced stretches with no word are marked as possible hesitations (Estimated) |
 | FR9.4 rhythm | Replaced by pace consistency (%) |
@@ -75,6 +75,7 @@ Decisions made with the owner during the build:
 | 9 | Watchdogs on a shared database | Each run records the environment that sent it; a watchdog touches only its own (section 4.8) |
 | 9 | Higher voices | Pitch is tracked up to 600 Hz (speech-v1.2, section 4.6) |
 | 9 | Accuracy study | Prepare the tooling and instructions; run it after the team records the clips |
+| After 9 | Shortest recording | 2 minutes: shorter talks give too little speech to judge pace, pauses and voice. Checked in the browser and on the server (`too_short`); a talk shown as 2:00 is accepted |
 
 Standing instructions: commit messages are confirmed with the owner first, with no Co-Authored-By line. `.env` is never committed. The Supabase service role key, the R2 keys and the Gemini key stay on the server. Migrations are applied with the Supabase CLI (dry run first) only after the owner agrees. Recordings and saved transcripts of real people are never committed. Modal use is kept low.
 
@@ -125,7 +126,7 @@ FastAPI background tasks: watchdog (every minute), retention (hourly), health pr
 
 ### 4.2 Upload path (phase 2)
 
-- **Upload page (M7):** drop or choose an MP4, MOV or WebM file. The browser checks type, length (at most 10 minutes) and that there is a sound track. The page then shows a file card, a title taken from the file name, an optional reference script from Module 2 presentations, and the consent box. **Upload & analyze** stays disabled until the title and consent are there.
+- **Upload page (M7):** drop or choose an MP4, MOV or WebM file. The browser checks type, length (2 to 10 minutes) and that there is a sound track. The page then shows a file card, a title taken from the file name, an optional reference script from Module 2 presentations, and the consent box. **Upload & analyze** stays disabled until the title and consent are there.
 - **Browser preparation** in a Web Worker:
   - **Audio:** a 16 kHz mono 16-bit WAV, uploaded first.
   - **Video:** a 720p H.264 copy with the index at the start, so it plays before it fully loads. Compression runs in two passes: variable bitrate first, and constant bitrate only if the result is over 110 MiB. A worst-case 10-minute 1080p video came out at 97 MB.
@@ -267,7 +268,7 @@ Five new migrations in `supabase/migrations/`, applied in filename order with th
   | `DELETE /api/recordings/{id}` | Deletes the session, its runs, results, transcript and files |
   | `GET /api/analysis/usage` | This month's Modal allowance, for the Upload page |
 
-- **Errors** come back as `{detail, code}`, as in Modules 1 and 2, with the codes in spec 5.3 (for example `consent_required`, `too_long`, `file_too_large`, `audio_invalid`, `video_invalid`, `analysis_busy` with `resets_at`, `recording_deleted`).
+- **Errors** come back as `{detail, code}`, as in Modules 1 and 2, with the codes in spec 5.3 (for example `consent_required`, `too_long`, `too_short`, `file_too_large`, `audio_invalid`, `video_invalid`, `analysis_busy` with `resets_at`, `recording_deleted`).
 - **New services:**
   - `app/services/r2.py`: presigned links, `HEAD` checks and deletion.
   - `recordings.py`: the upload logic.
@@ -280,7 +281,7 @@ Five new migrations in `supabase/migrations/`, applied in filename order with th
 - **Config:** `ANALYSIS_RUNNER`, `MODAL_ENVIRONMENT`, `MODAL_MONTHLY_RUN_LIMIT`, `RECORDING_RETENTION_DAYS`, `WATCHDOG_ENABLED`, `RETENTION_ENABLED`, the `R2_*` settings and `CRISPER_MODEL` (default `turbo`).
 - **New packages:** `boto3` (R2) and `modal` in the backend; CrisperWhisper 2.1.0 (CTranslate2), librosa 1.0.1, soundfile and onnxruntime in the pipeline image only.
 - **Logs:** ids, durations, sizes and error codes only; never transcript text or presigned links.
-- **Tests:** about 370 new, 994 in total (section 8).
+- **Tests:** about 370 new, 998 in total (section 8).
 
 ---
 
@@ -300,7 +301,7 @@ Five new migrations in `supabase/migrations/`, applied in filename order with th
 
 ## 8. Testing and verification
 
-1. **Automated tests:** 994 backend and 241 frontend tests, all passing. The production build succeeds. The tests never load the speech model: they use hand-built word timelines and generated audio, so the suite runs in minutes.
+1. **Automated tests:** 998 backend and 241 frontend tests, all passing. The production build succeeds. The tests never load the speech model: they use hand-built word timelines and generated audio, so the suite runs in minutes.
    - **Database tests** start a throwaway Postgres cluster, apply all migrations and check:
      - two workers claiming at once (each run goes to one);
      - heartbeat expiry, retry then fail, non-retryable failures;
@@ -380,7 +381,7 @@ Five new migrations in `supabase/migrations/`, applied in filename order with th
 | --- | --- | --- |
 | FR9.4 "speaking rhythm in BPM" | Replaced by pace consistency (%) | Speech has no musical beat; consistency is measurable and actionable. Agreed with the owner |
 | SI-5.1 "OpenAI Whisper" | CrisperWhisper turbo, a fine-tuned Whisper | Standard Whisper drops filler words (the SRS's own reference \[8\]); the accuracy study measures the difference |
-| FR7.1, FR7.2 "up to 100 MB" and FR15.1 "up to 500 MB" | Larger originals accepted when the browser compresses them to under 110 MiB; 10-minute limit added | Phone videos are often hundreds of MB; compression keeps uploads small and storage free |
+| FR7.1, FR7.2 "up to 100 MB" and FR15.1 "up to 500 MB" | Larger originals accepted when the browser compresses them to under 110 MiB; length limits of 2 to 10 minutes added | Phone videos are often hundreds of MB; compression keeps uploads small and storage free |
 | FR8.3 Download Report | Moved to Module 9 | The downloadable report needs every category |
 | FR8.1 overall score | Shows the speech score, marked "Speech only", until Module 8 | The other modules don't exist yet |
 | Module 10 FE-1 and FE-2 (upload) | Built here, speech only | Module 4 needs an input while Module 3 is skipped |

@@ -25,7 +25,7 @@ Not in this module: video analysis (Modules 5 and 6), content analysis (Module 7
 | Speech recognition | **CrisperWhisper** (a Whisper fine-tune) in verbatim mode, so fillers, repetitions and false starts are kept, with word timestamps. Model size chosen by a timing test (`medium`, `turbo`, `large`) |
 | Where models run | **Modal (free plan)** for both development and deployment, so the code tested is the code deployed and no Windows GPU setup is needed. The laptop's NVIDIA RTX A1000 (6 GB) is the fallback when the monthly credit runs out. One setting, `ANALYSIS_RUNNER=local` or `modal`, runs the same pipeline code |
 | Video storage | **Cloudflare R2** (free up to 10 GB, no playback charges), private bucket, presigned upload and viewing links |
-| Upload size | Browser compresses to 720p H.264 at 1 to 1.5 Mbps with WebCodecs (Mediabunny); maximum length **10 minutes** |
+| Upload size | Browser compresses to 720p H.264 at 1 to 1.5 Mbps with WebCodecs (Mediabunny); length **2 to 10 minutes** |
 | Audio | The browser also extracts 16 kHz mono WAV and uploads it first, so analysis starts before the video finishes and the server needs no ffmpeg |
 | Filler safety net | An acoustic check marks voiced stretches with no transcribed word as possible hesitations (Estimated) |
 | FR9.4 rhythm | **Replaced by pace consistency** (how evenly the pace holds across the talk), shown as a percentage. Recorded as an SRS deviation |
@@ -45,8 +45,8 @@ Module 4 requirements use FR4.x, like Module 2's FR2.x. The SRS column links eac
 
 | ID | Requirement | Acceptance | SRS |
 | --- | --- | --- | --- |
-| FR4.1.1 | Choose a video | Drag and drop or browse; MP4, MOV or WebM; length up to 10 minutes, read from the file before any processing | FR7.1 |
-| FR4.1.2 | Reject invalid files | Clear message for: wrong format, over 10 minutes, no audio track, unreadable file, or (when compression isn't available) over 100 MB | FR7.2 |
+| FR4.1.1 | Choose a video | Drag and drop or browse; MP4, MOV or WebM; length 2 to 10 minutes, read from the file before any processing | FR7.1 |
+| FR4.1.2 | Reject invalid files | Clear message for: wrong format, over 10 minutes, under 2 minutes, no audio track, unreadable file, or (when compression isn't available) over 100 MB | FR7.2 |
 | FR4.1.3 | Name the recording | Title field, prefilled from the file name, 1 to 120 characters | FR8.1 |
 | FR4.1.4 | Reference script | Optional dropdown of the user's Module 2 presentations; default "No reference script". Saved on the session for Module 7 | FR7.3 |
 | FR4.1.5 | Consent and privacy | Notice that only the user can see the recording and that it's deleted after 14 days; a required consent tick before upload | FR7.4, FR15.3 |
@@ -232,7 +232,7 @@ New routes live in `app/api/recording_routes.py` under `/api/recordings`, use th
 
 Presigned links can't enforce a size, so the backend checks every object after upload with an R2 `HEAD` request, and deletes it on failure:
 
-- **Audio:** exists; content type `audio/wav`; size at most 20 MB (10 minutes of 16 kHz 16-bit mono is 19.2 MB). A ranged `GET` of the first 44 bytes confirms a RIFF/WAVE header with 1 channel, 16,000 Hz and 16 bits; duration from the data size must be within 2 seconds of `duration_s` and at most 600 s.
+- **Audio:** exists; content type `audio/wav`; size at most 20 MB (10 minutes of 16 kHz 16-bit mono is 19.2 MB). A ranged `GET` of the first 44 bytes confirms a RIFF/WAVE header with 1 channel, 16,000 Hz and 16 bits; duration from the data size must be within 2 seconds of `duration_s`, at most 600 s and at least 117.5 s (the 2-minute minimum less the 0.5 s rounding allowance and the 2 s tolerance). `POST /recordings` refuses a `duration_s` under 119.5 s, so a talk the page shows as 2:00 is taken.
 - **Video:** exists; content type one of `video/mp4`, `video/quicktime`, `video/webm`; size at most 110 MB when compressed, or 100 MB for an uncompressed fallback (FR7.2).
 
 ### 5.3 Error codes
@@ -242,6 +242,7 @@ Presigned links can't enforce a size, so the backend checks every object after u
 | validation\_error | 422 | Body fails validation | Field-level messages |
 | consent\_required | 422 | Consent missing | "Please confirm you agree to the recording being stored for analysis." |
 | too\_long | 422 | Over 10 minutes | "Recordings can be up to 10 minutes. Trim the video and try again." |
+| too\_short | 422 | Under 2 minutes (added 12 December 2026, the owner's decision) | "Recordings need to be at least 2 minutes long, so there's enough speech to analyse." |
 | file\_too\_large | 413 | Object over its limit | "This file is too large. Try compressing it first." |
 | upload\_missing | 409 | Complete called but no object found | "The upload didn't finish. Please try again." |
 | audio\_invalid | 422 | Wrong WAV format or duration mismatch | "We couldn't read the audio from this video." |
@@ -533,7 +534,7 @@ The backend and frontend run on the laptop as usual; only analysis jobs run on M
 - **Two Modal environments:** `dev` for development and `main` for the deployed app, with separate secrets, so test runs never mix with real ones. The backend picks one with `MODAL_ENVIRONMENT`.
 - **Fast iteration:** `modal serve modal_app/analysis.py` reloads code changes automatically while you work. `modal run modal_app/analysis.py::analyze_file --path samples/talk1.wav` runs the pipeline on one local file and prints the result, without the database.
 - **Transcribe once, reuse many times:** `analyze_file --save-transcript` writes the transcript to `analysis/dev/transcripts/<name>.json`. `python -m analysis.dev.replay <name>` then runs every step after transcription (fillers, pace, pauses, pitch, scoring, observations, recommendations) on the laptop's CPU in seconds, using the saved transcript and the WAV file. Use this for almost all work on sections 6.5 to 6.12; it costs no credit.
-- **Credit budget:** `MODAL_MONTHLY_RUN_LIMIT = 120` in `dev`; use 1- to 2-minute clips for routine checks and full 10-minute talks only for the benchmark and the accuracy study. Every run's GPU seconds are logged in `metrics_ms`, so actual spend can be checked against the $5 monthly credit.
+- **Credit budget:** `MODAL_MONTHLY_RUN_LIMIT = 120` in `dev`; use clips just over the 2-minute minimum for routine checks and full 10-minute talks only for the benchmark and the accuracy study. Every run's GPU seconds are logged in `metrics_ms`, so actual spend can be checked against the $5 monthly credit.
 - **When the credit runs out:** set `ANALYSIS_RUNNER=local` and continue on the RTX A1000 (7.1), or use replay mode.
 
 ## 8. Frontend
@@ -694,7 +695,7 @@ The main risks are model speed and the small Modal free credit; both are measure
 | --- | --- | --- |
 | FR9.4 “speaking rhythm in BPM” | Replaced by pace consistency (%) | Speech has no musical beat, so a BPM figure would mean little to users; consistency is measurable and actionable. Agreed with the project owner |
 | SI-5.1 “OpenAI Whisper” | CrisperWhisper, a fine-tuned Whisper | Standard Whisper drops many filler words, which the SRS's own reference \[8\] reports; filler detection is central to the product |
-| FR7.1 and FR7.2 “up to 100 MB” | Larger originals accepted when the browser can compress them to under 110 MB; 10-minute length limit added | Phone videos are often several hundred MB; compression keeps uploads small and storage free |
+| FR7.1 and FR7.2 “up to 100 MB” | Larger originals accepted when the browser can compress them to under 110 MB; length limits of 2 to 10 minutes added | Phone videos are often several hundred MB; compression keeps uploads small and storage free |
 | FR15.1 “up to 500 MB” | Same as above | FR7.1 and FR15.1 disagree; the stricter size after compression is used |
 | FR8.3 Download Report | Moved to Module 9 | The downloadable report needs all categories |
 | Module 10 FE-1 and FE-2 (upload) | Built here, speech only | Module 4 needs an input while Module 3 is skipped |
@@ -710,7 +711,7 @@ The SRS mockups M7 and M9 are the design reference. Build them in the current In
 Changes from the SRS mockup:
 
 - Sidebar and top bar as in Module 2 ("Upload video" item, breadcrumb only on inner pages).
-- Drop area text: "MP4, MOV or WebM · up to 10 minutes".
+- Drop area text: "MP4, MOV or WebM · 2 to 10 minutes".
 - After choosing a file: a file card (thumbnail, name, length, size), a **Title** field, the reference script dropdown, and a **consent tick** under the privacy notice: "Only you can see this recording. It's deleted after 14 days; your scores and report are kept."
 - While processing: one progress bar with the stage name, replacing the buttons; Cancel stays available.
 

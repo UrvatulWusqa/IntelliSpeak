@@ -44,6 +44,7 @@ MESSAGES: dict[str, str] = {
     # recording wording from app/services/recordings.py.
     "consent_required": "Please confirm you agree to the recording being stored for analysis.",
     "too_long": "Recordings can be up to 10 minutes. Trim the video and try again.",
+    "too_short": "Recordings need to be at least 2 minutes long, so there's enough speech to analyse.",
     "upload_missing": "The upload didn't finish. Please try again.",
     "audio_invalid": "We couldn't read the audio from this video.",
     "video_invalid": "We couldn't use this video file. Try an MP4, MOV or WebM video.",

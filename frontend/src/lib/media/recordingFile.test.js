@@ -18,10 +18,13 @@ describe('recording file checks', () => {
     expect(fileProblem({ name: 'a.mov', type: 'video/quicktime' })).toBeNull();
   });
 
-  it('rejects long, silent, unreadable and (without compression) large videos', () => {
+  it('rejects long, short, silent, unreadable and (without compression) large videos', () => {
     expect(probeProblem(ok, 10)).toBeNull();
     expect(probeProblem({ ...ok, duration: 600 }, 10)).toBeNull();
     expect(probeProblem({ ...ok, duration: 600.5 }, 10)).toBe('too_long');
+    expect(probeProblem({ ...ok, duration: 119.6 }, 10)).toBeNull(); // shown as 2:00
+    expect(probeProblem({ ...ok, duration: 119.4 }, 10)).toBe('too_short');
+    expect(probeProblem({ ...ok, duration: 30, hasAudio: false }, 10)).toBe('too_short');
     expect(probeProblem({ ...ok, hasAudio: false }, 10)).toBe('no_audio');
     expect(probeProblem({ ...ok, duration: 0 }, 10)).toBe('unreadable');
     expect(probeProblem(null, 10)).toBe('unreadable');

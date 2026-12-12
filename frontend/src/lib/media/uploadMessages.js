@@ -6,6 +6,7 @@ import { errorMessage } from '../errorMessages';
 const MESSAGES = {
   file_type_invalid: 'Choose an MP4, MOV or WebM video.',
   too_long: 'Recordings can be up to 10 minutes. Trim the video and try again.',
+  too_short: 'Recordings need to be at least 2 minutes long, so there’s enough speech to analyse.',
   no_audio: 'This video has no sound track, so there’s nothing to analyse.',
   unreadable: 'We couldn’t read this video. Try another file.',
   needs_compression: 'This video is over 100 MB and this browser can’t compress it. Use Chrome or Edge, or compress the video first.',

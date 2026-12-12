@@ -28,7 +28,7 @@ export default function UploadDropzone({ onFile, disabled = false, describedBy }
     >
       <span className="upload-dropzone-icon"><Upload size={26} aria-hidden="true" /></span>
       <p className="dropzone-title">Drop your presentation video here</p>
-      <p className="small muted">MP4, MOV or WebM · up to 10 minutes</p>
+      <p className="small muted">MP4, MOV or WebM · 2 to 10 minutes</p>
       <button type="button" className="btn btn-primary" onClick={() => input.current?.click()} disabled={disabled}
         aria-describedby={describedBy}>
         Choose a video

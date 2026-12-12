@@ -419,7 +419,7 @@ installed Microsoft Edge:
 | `npm run check:report-layout` | The Upload page (empty, file chosen, allowance used up) and every report state (Speech & Voice, Overview, coming soon, deleted recording, processing, Retry, no speech) plus the Dashboard, at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, content cut off, targets under 24 px, page errors | Mocked |
 | `npm run check:live-report -- <clip>` | One upload through the real Upload page, R2 and the Modal dev app, watched live on the report page; every Speech & Voice section, playback from two observations, and Retry on a second (tone-only) session; screenshots at 1366 and 390 px; then both sessions, their files and the test user are deleted (a few cents of Modal credit) | Live |
 | `npm run check:live` | The journey against the real Supabase project with a temporary test user | Live |
-| `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a 30–60 s clip). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
+| `npm run check:live-upload -- <clip>` | One upload through the real R2 bucket and the Modal dev app: files in R2, speech run, transcript, report ready, then everything deleted (a few cents of Modal credit; use a clip just over the 2-minute minimum). With `e2e/fixtures/talk.webm --expect no_speech`, the "speech unavailable" path instead | Live |
 
 For the mocked checks, start the app pointed at fake hosts first (nothing reaches a real project):
 

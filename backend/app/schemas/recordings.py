@@ -14,7 +14,7 @@ VideoMime = Literal["video/mp4", "video/quicktime", "video/webm"]
 class RecordingCreate(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     presentation_id: UUID | None = None
-    # Over 600 s is the friendlier too_long error, not a validation error.
+    # Under 2 or over 10 minutes are the friendlier too_short and too_long errors, not validation errors.
     duration_s: float = Field(gt=0, le=36_000)
     # False is consent_required (spec 5.3), so it isn't checked here.
     consent: bool

@@ -2,6 +2,8 @@
 // Pure functions, so they're tested without a browser.
 
 export const MAX_SECONDS = 600;
+export const MIN_SECONDS = 120; // shorter talks give too little speech to measure
+const LENGTH_GRACE_S = 0.5; // a length shown as 2:00 (formatDuration rounds) is taken, as on the server
 export const MAX_ORIGINAL_BYTES = 100 * 1024 * 1024; // uploaded as-is when the browser can't compress (FR7.2)
 export const MAX_COMPRESSED_BYTES = 110 * 1024 * 1024;
 export const LONGEST_SIDE = 1280; // 720p for landscape
@@ -34,6 +36,7 @@ export function fileProblem(file) {
 export function probeProblem(info, fileSize) {
   if (!info || !(info.duration > 0)) return 'unreadable';
   if (info.duration > MAX_SECONDS) return 'too_long';
+  if (info.duration < MIN_SECONDS - LENGTH_GRACE_S) return 'too_short';
   if (!info.hasAudio) return 'no_audio';
   if (!info.canCompress && fileSize > MAX_ORIGINAL_BYTES) return 'needs_compression';
   return null;
