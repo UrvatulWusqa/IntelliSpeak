@@ -24,7 +24,7 @@ async function moveOn(page, url, timeout, what) {
 export async function briefToOutline({ page, base, check, shot }) {
   await page.goto(`${base}/presentations/new`);
   await page.locator('#topic').fill('Social media and student mental health');
-  await page.locator('#duration_min').fill('5');
+  await page.locator('#duration_min').selectOption('5');
   await page.getByRole('button', { name: 'Persuade', exact: true }).click();
   await shot('flow-1-brief');
   await page.getByRole('button', { name: /Create outline/ }).click();
@@ -34,6 +34,149 @@ export async function briefToOutline({ page, base, check, shot }) {
   const count = await page.locator('.outline-title').count();
   check(count >= 3, `brief: outline opens with ${count} slides`);
   return id;
+}
+
+// FR2.2.1: the brief is checked as the user types, and the AI's verdict on a brief
+// is a normal 200 answer. Mocked backends only (the verdicts come from mock-backend.mjs).
+export async function briefChecks({ page, base, check, shot }, backend) {
+  const create = page.getByRole('button', { name: /Create outline/ });
+  const outlineCalls = () => backend.sent.filter((s) => s.path === '/api/content/presentations/outline');
+  const statuses = [];
+  const consoleErrors = [];
+  page.on('response', (r) => { if (r.url().endsWith('/api/content/presentations/outline')) statuses.push(r.status()); });
+  // The mocked Supabase has no Realtime server, so its socket errors are left out.
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().includes('/realtime/v1/websocket')) consoleErrors.push(m.text());
+  });
+  const before = outlineCalls().length;
+  await page.goto(`${base}/presentations/new`);
+  await page.getByText('Enter your topic to create the outline.').waitFor();
+  check(await create.isDisabled(), 'brief checks: Create outline is disabled until the brief is valid, and says why');
+
+  const topicError = async (topic, text, what) => {
+    await page.locator('#topic').fill(topic);
+    await page.locator('#topic-error').filter({ hasText: text }).waitFor({ timeout: 3000 });
+    check(await create.isDisabled(), `brief checks: ${what} shows an inline error and blocks Create outline`);
+  };
+  await topicError('asdfgh', 'doesn’t look like a topic', 'keyboard mashing');
+  await topicError('a123$ zdfsew', 'doesn’t look like a topic', 'a junk token and a made-up word');
+  await topicError('aaaaaa bbbbbb', 'repeated letters', 'repeated letters');
+  await topicError('Dalloway zdfsew', 'everyday word', 'no recognisable word and a made-up one');
+  await page.locator('#topic').press('Enter');
+  check(outlineCalls().length === before, 'brief checks: a blocked brief is never sent');
+
+  for (const ok of ['COVID-19 vaccines', '5G technology', 'Pakistan ki maeeshat', 'Mrs Dalloway', 'Quaid-e-Azam']) {
+    await page.locator('#topic').fill(ok);
+    await page.locator('#topic-error').waitFor({ state: 'detached', timeout: 3000 });
+  }
+  check(await create.isEnabled(), 'brief checks: COVID-19, 5G, Roman Urdu and names-only topics pass');
+
+  // needs_clarification: reason, suggestion chips, Generate anyway; a 200, so no console error
+  await page.locator('#topic').fill('Technology in general');
+  await create.click();
+  const panel = page.locator('.clarify-panel');
+  await panel.waitFor();
+  const chips = panel.locator('button.chip');
+  check(await chips.count() === 3 && (await panel.innerText()).includes('which specific aspect of technology'),
+    'brief checks: needs_clarification shows the reason and 3 suggestions');
+  check(statuses.at(-1) === 200 && consoleErrors.length === 0,
+    `brief checks: the verdict is a 200 with no console error (${statuses.at(-1)}; ${consoleErrors.join(' | ').slice(0, 300)})`);
+  check(await page.locator('.alert-error').count() === 0, 'brief checks: no error alert for a clarification');
+  await shot('flow-0-clarify');
+  const suggestion = (await chips.first().innerText()).trim();
+  await chips.first().click();
+  check(await page.locator('#topic').inputValue() === suggestion, 'brief checks: a suggestion fills the topic');
+  check(await panel.getByRole('button', { name: 'Generate anyway' }).count() === 0,
+    'brief checks: Generate anyway is only offered for the flagged brief');
+  await page.locator('#topic').fill('Technology in general');
+  await panel.getByRole('button', { name: 'Generate anyway' }).click();
+  await moveOn(page, /\/presentations\/[0-9a-f-]{36}\/outline$/, 15000, 'generating anyway');
+  const sent = outlineCalls().slice(-1)[0]?.body;
+  check(sent?.skip_ai_check === true && sent?.topic === 'Technology in general',
+    'brief checks: Generate anyway re-sends the brief with skip_ai_check');
+
+  // invalid and rejected: blocked, no suggestions, no Generate anyway
+  const blocked = async (topic, text, what) => {
+    await page.goto(`${base}/presentations/new`);
+    await page.locator('#topic').fill(topic);
+    await create.click();
+    await page.locator('.alert-error').filter({ hasText: text }).waitFor();
+    check(await page.locator('.clarify-panel').count() === 0
+      && await page.getByRole('button', { name: 'Generate anyway' }).count() === 0,
+    `brief checks: ${what} is blocked with its message and no Generate anyway`);
+  };
+  await blocked('Lorem ipsum dolor sit amet', 'We couldn’t understand this topic. Please describe what your presentation is about.',
+    'an invalid topic');
+  await blocked('Why one group is inferior to others', 'I can’t help with this topic.', 'a rejected topic');
+  check(statuses.slice(-2).every((s) => s === 200) && consoleErrors.length === 0,
+    'brief checks: invalid and rejected are 200s with no console error');
+
+  // a real server error still shows the generic message
+  await page.goto(`${base}/presentations/new`);
+  await page.locator('#topic').fill('Server breaks today');
+  await create.click();
+  await page.locator('.alert-error').filter({ hasText: 'Something went wrong. Try again.' }).waitFor();
+  check(true, 'brief checks: a real 500 shows the generic error');
+  check(consoleErrors.some((t) => t.includes('500')),
+    'brief checks: the browser logs the real 500 (so the no-console-error checks above can see one)');
+
+  backend.used.invalid_brief = 5;
+  await page.locator('#topic').fill('Lorem ipsum dolor sit amet');
+  await create.click();
+  const limitText = 'You’ve sent 5 briefs that couldn’t be used today, so new outlines are paused until tomorrow.';
+  await page.getByText(limitText).waitFor();
+  check(true, 'brief checks: a brief sent after the 5th invalid one shows the daily limit');
+  await page.waitForFunction(() => [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.includes('Create outline'))?.disabled, null, { timeout: 5000 });
+  check(true, 'brief checks: Create outline is turned off once the limit is known');
+  await page.reload();
+  await page.locator('.alert-warning').waitFor();
+  check((await page.locator('.alert-warning').innerText()).includes(limitText),
+    'brief checks: the page shows the limit when it opens');
+  await page.locator('#topic').fill('Climate change in Pakistan');
+  await page.getByText('New outlines are paused until tomorrow.', { exact: true }).waitFor();
+  check(await create.isDisabled(), 'brief checks: at the limit even a clear brief can’t be sent');
+  const outlinesSent = backend.sent.filter((s) => s.path === '/api/content/presentations/outline').length;
+  await page.locator('#topic').press('Enter');
+  await page.waitForTimeout(500);
+  check(backend.sent.filter((s) => s.path === '/api/content/presentations/outline').length === outlinesSent,
+    'brief checks: pressing Enter at the limit sends nothing');
+  backend.used.invalid_brief = 0; // a new day, for the steps after this one
+}
+
+// FR2.2.1: if the word lists don't load (an error, or more than 5 seconds), Create
+// outline works anyway and the server's checks decide. Mocked backends only.
+export async function briefWithoutWordLists({ page, base, check }, backend) {
+  const create = page.getByRole('button', { name: /Create outline/ });
+  const isWordList = (url) => url.pathname.includes('/briefWords/');
+  for (const [how, handler, wait] of [
+    ['a loading error', (route) => route.abort(), 2000],
+    ['no answer within 5 seconds', () => {}, 9000], // never answered: the timeout gives up
+  ]) {
+    await page.route(isWordList, handler);
+    await page.goto(`${base}/presentations/new`);
+    await page.locator('#topic').fill('Dalloway zdfsew');
+    await create.waitFor();
+    const started = Date.now();
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Create outline'));
+      return button && !button.disabled;
+    }, null, { timeout: wait });
+    const waited = Date.now() - started;
+    check(true, `no word lists (${how}): Create outline is enabled after ${(waited / 1000).toFixed(1)} s`);
+    check(await page.locator('#topic-error').count() === 0,
+      `no word lists (${how}): the checks that need the lists are skipped`);
+    await page.locator('#topic').fill('aaaaaa bbbbbb');
+    await page.locator('#topic-error').filter({ hasText: 'repeated letters' }).waitFor({ timeout: 3000 });
+    check(await create.isDisabled(), `no word lists (${how}): the other checks still run`);
+    await page.unroute(isWordList);
+  }
+  await page.locator('#topic').fill('Hunza valley');
+  const sentBefore = backend.sent.filter((s) => s.path === '/api/content/presentations/outline').length;
+  await create.click();
+  await moveOn(page, /\/presentations\/[0-9a-f-]{36}\/outline$/, 15000, 'creating without the word lists');
+  check(backend.sent.filter((s) => s.path === '/api/content/presentations/outline').length === sentBefore + 1,
+    'no word lists: the brief is sent and the server checks it');
 }
 
 export async function editOutline({ page, check, shot }) {

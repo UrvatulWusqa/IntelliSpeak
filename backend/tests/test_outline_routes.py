@@ -164,17 +164,18 @@ def test_user_text_cannot_close_the_user_content_tag(api):
     assert prompt_of(fake).count("</user_content>") == 2  # the topic's and the notes' own closing tags
 
 
+# Malformed requests the form can't send. Briefs that break a rule (a short topic,
+# a missing custom audience) get their own codes: tests/test_brief_checks.py.
 @pytest.mark.parametrize(
     "change, field",
     [
-        ({"topic": "Hey"}, "topic"),
         ({"topic": "x" * 201}, "topic"),
         ({"duration_min": 1}, "duration_min"),
         ({"duration_min": 31}, "duration_min"),
+        ({"duration_min": 3}, "duration_min"),
+        ({"duration_min": 30}, "duration_min"),
         ({"goal": "entertain"}, "goal"),
         ({"audience": "aliens"}, "audience"),
-        ({"audience": "other"}, "audience_other"),
-        ({"audience": "other", "audience_other": " x "}, "audience_other"),
         ({"notes": "x" * 1001}, "notes"),
         ({"theme": "neon"}, "theme"),
     ],

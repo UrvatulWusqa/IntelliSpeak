@@ -38,6 +38,17 @@ MESSAGES: dict[str, str] = {
     "too_many_slides": "This deck has too many slides; the limit is 60.",
     "no_text_found": "We couldn't find any text in this deck.",
     "conversion_failed": "We couldn't convert this .ppt file. Save it as .pptx in PowerPoint and try again.",
+    # Brief checks before a new outline (FR2.2.1, FR2.8.5)
+    "topic_required": "Enter a topic.",
+    "topic_too_short": "Enter a topic of at least 5 characters.",
+    "topic_needs_words": "Describe your topic in at least 2 words.",
+    "topic_gibberish": "This doesn't look like a topic yet. Describe what your talk is about in a few words.",
+    "topic_repeats": "Remove the repeated letters from your topic.",
+    "topic_unrecognised": "Use at least one everyday word that says what your talk is about.",
+    "audience_other_required": "Describe your audience in a few words.",
+    "audience_other_length": "Describe your audience in 3 to 100 characters.",
+    "audience_other_invalid": "Describe your audience in real words, for example hospital staff.",
+    "invalid_brief_limit": "You've sent 5 briefs that couldn't be used today, so new outlines are paused until tomorrow.",
     # Coaching (spec 6.9)
     "no_more_exercises": "You've done every exercise for this area at your level. Nice work.",
     # Module 4 recordings (Module 4 spec 5.3). not_found and file_too_large get

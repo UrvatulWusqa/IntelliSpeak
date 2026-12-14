@@ -195,4 +195,5 @@ def test_get_usage_reports_both_buckets():
     assert body == {
         "generation": {"used": 2, "limit": 5, "resets_at": reset},
         "refine": {"used": 0, "limit": 15, "resets_at": reset},
+        "invalid_briefs": {"used": 0, "limit": 5, "resets_at": reset},
     }

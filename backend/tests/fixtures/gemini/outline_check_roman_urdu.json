@@ -1,0 +1,36 @@
+{
+  "_comment": "Real Gemini reply (gemini-2.5-flash, 1 request(s)), recorded 14 December 2026 for the brief check of a new outline (FR2.2.1): topic 'Pakistan mein taleem ka nizam aur iske masail', Classmates, 5 minutes, inform, with the check.",
+  "input_tokens": 607,
+  "output_tokens": 319,
+  "reply": {
+    "status": "ok",
+    "slides": [
+      {
+        "title": "Pakistan mein taleem ki kya haalat hai?",
+        "points": "Did you know that millions of kids are out of school? Let us talk about our education system today."
+      },
+      {
+        "title": "Schoolon ki halat aur buniadi sahulatain",
+        "points": "Many schools lack basic things like clean water, electricity, and boundary walls."
+      },
+      {
+        "title": "Mukhtalif nizam aur farq",
+        "points": "We have public schools, private schools, and madrasas. Each follows a very different system."
+      },
+      {
+        "title": "Mehngi taleem aur ameer ghareeb ka farq",
+        "points": "Good education is becoming too costly, so poor families cannot afford it [ADD A SOURCE]."
+      },
+      {
+        "title": "Teachers ki tarbiyat aur padhai ka tareeqa",
+        "points": "Old teaching methods focus on cramming instead of actual learning and thinking skills."
+      },
+      {
+        "title": "Behtari ke liye hum kya kar sakte hain?",
+        "points": "Let us work hard, raise our voices, and support free education for every child in Pakistan."
+      }
+    ],
+    "reason": "",
+    "suggestions": []
+  }
+}

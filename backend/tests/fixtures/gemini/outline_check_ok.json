@@ -1,0 +1,36 @@
+{
+  "_comment": "Real Gemini reply (gemini-2.5-flash, 2 request(s)), recorded 14 December 2026 for the brief check of a new outline (FR2.2.1): topic 'The impact of social media on student mental health', Classmates, 5 minutes, inform, with the check.",
+  "input_tokens": 604,
+  "output_tokens": 285,
+  "reply": {
+    "status": "ok",
+    "slides": [
+      {
+        "title": "Phones Down, Heads Up",
+        "points": "Did you know we spend hours every day scrolling? Let's talk about how that affects our minds."
+      },
+      {
+        "title": "The Highlight Reel",
+        "points": "Social media only shows the best parts of everyone's lives, making us feel like we are falling behind."
+      },
+      {
+        "title": "The Fear of Missing Out",
+        "points": "Seeing every party and hangout online can make you feel left out and stressed out fast."
+      },
+      {
+        "title": "Sleep and Study Focus",
+        "points": "Late night scrolling steals our sleep and makes it harder to focus in class the next day."
+      },
+      {
+        "title": "Finding a Healthy Balance",
+        "points": "You don't have to delete your accounts, but taking simple screen breaks makes a big difference."
+      },
+      {
+        "title": "Time for a Fresh Start",
+        "points": "Let's support each other and put our mental health first starting today."
+      }
+    ],
+    "reason": "",
+    "suggestions": []
+  }
+}

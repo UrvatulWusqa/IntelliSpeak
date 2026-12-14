@@ -162,6 +162,11 @@ The twelfth migration (`20261213000000_module4_overall_score.sql`) makes
 adds the overall one. The thirteenth (`20261214000000_module4_retry.sql`) adds `retry_session_runs`,
 which puts a failed session's runs back in the queue for the report's Retry button.
 
+The fourteenth migration (`20261217000000_module2_invalid_briefs.sql`) adds the daily allowance of
+briefs the server refuses (Module 2 FR2.8.5): the `invalid_brief` kind and bucket on `ai_usage` and
+the service-role function `record_invalid_brief`. Valid briefs work without it; until it is
+applied, a brief the server refuses gets a 503 instead of its message.
+
 > Email sign-in returns "temporarily unavailable" until the second migration is applied. This is
 > deliberate: the backend fails closed instead of skipping the lockout.
 
@@ -225,6 +230,27 @@ Postgres these tests are skipped. Run only them with `pytest -m db`, or skip the
 
 On Windows, Python has no time-zone database of its own; the `tzdata` package in
 `requirements.txt` provides it (the daily AI limits reset at midnight US Pacific time).
+
+#### Brief checks (Module 2)
+
+Before an outline is generated, the brief is checked by rules (at least 2 words; no junk such as
+"a123$", keyboard mashing, unlikely letter sequences or long repeats; no topic whose words are all
+unrecognised when one of them looks made up, while names alone such as "Mrs Dalloway" go to Gemini;
+technical terms such as "COVID-19", "5G" and "C++" are fine; a custom audience of 3 to 100
+characters; English and Roman Urdu both pass) and then by Gemini inside the same outline request.
+Gemini's verdict comes back as a 200 `{status, reason, suggestions}` instead of the outline:
+`invalid` (no meaning), `needs_clarification` (vague, with suggestions that refine the user's topic,
+and Generate anyway) or `rejected` (harmful). The rule values live in `RULES` in
+`backend/app/services/content/brief_rules.py` and the word lists in `brief_words/`: the English list
+is the stems of LibreOffice's SCOWL-based en_US dictionary (rebuild it with
+`python scripts/build_brief_words.py <path to en_US.dic>`; licence in `english-LICENSE.txt`), the
+Roman Urdu and stopword lists are written by hand. The browser's copy, `frontend/src/lib/briefRules.js`
+with `frontend/src/lib/briefWords/`, is kept equal by tests and by the shared cases in
+`backend/tests/fixtures/brief_rules_cases.json`; copy the lists across after editing them. The
+browser loads the lists on demand; if they fail to load or take more than 5 seconds, it checks
+without them and the server's checks decide.
+A refused brief uses no generation; each user may send `USER_DAILY_INVALID_BRIEFS` (default 5) a day.
+After that, no new outline can be created until the daily reset, even from a clear brief.
 
 #### LibreOffice (optional, for imports)
 
@@ -416,7 +442,7 @@ installed Microsoft Edge:
 
 | Command | What it does | Backends |
 | --- | --- | --- |
-| `npm run check:flow` | The whole journey: brief, outline edit, script, editor, AI chat, export, import with speaker notes, exercises | Mocked |
+| `npm run check:flow` | The whole journey: brief, outline edit, script, editor, AI chat, export, import with speaker notes, exercises; then the brief checks (inline errors, the three AI verdicts as 200s with no console error, suggestions and Generate anyway, a real 500, the invalid-brief limit) | Mocked |
 | `npm run check:layout` | Every Module 2 page at 1920, 1366, 820 and 390 px and at 200% zoom: sideways scrolling, cut-off controls, targets under 24 px | Mocked |
 | `npm run check:editor-layout` | The editor and its AI chat drawer at six sizes | Mocked |
 | `npm run check:import` | The import page and imported decks | Mocked |

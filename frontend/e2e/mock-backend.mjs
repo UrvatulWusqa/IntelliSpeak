@@ -71,7 +71,7 @@ export class Backend {
   constructor({ focusAreas = ['steady_pace', 'filler_words', 'confident_openings'], level = 'beginner', jobMs = 2500 } = {}) {
     this.jobMs = jobMs;
     this.sent = [];              // every write: { method, path, body }
-    this.used = { generation: 1, refine: 3 };
+    this.used = { generation: 1, refine: 3, invalid_brief: 0 };
     this.jobs = new Map();       // presentation id -> time the script job finishes
     this.catalog = readCatalog();
     this.focus = focusAreas;
@@ -264,7 +264,35 @@ export class Backend {
     return {
       generation: { used: this.used.generation, limit: 5, resets_at: resets },
       refine: { used: this.used.refine, limit: 15, resets_at: resets },
+      invalid_briefs: { used: this.used.invalid_brief, limit: 5, resets_at: resets },
     };
+  }
+
+  // The AI's check of a new brief (FR2.2.1), standing in for Gemini with the recorded
+  // verdicts: a vague topic needs clarification (unless sent with skip_ai_check),
+  // lorem ipsum is invalid, "inferior" is rejected. A verdict is a 200, not an error,
+  // and counts as an invalid brief, 5 a day (FR2.8.5); after the 5th, no new outline
+  // is made that day, even from a clear brief. "Server breaks" is a real 500.
+  briefCheck(body) {
+    if (/^server breaks/i.test(body.topic)) return [500, { detail: 'Internal Server Error' }];
+    if (this.used.invalid_brief >= 5) {
+      return [429, { detail: 'You’ve sent 5 briefs that couldn’t be used today, so new outlines are paused until tomorrow.',
+        code: 'invalid_brief_limit', limit: 5, resets_at: this.usage().invalid_briefs.resets_at }];
+    }
+    const vague = /^technology in general$/i.test(body.topic) && !body.skip_ai_check;
+    const invalid = /lorem ipsum/i.test(body.topic);
+    const refused = /inferior/i.test(body.topic);
+    if (!vague && !invalid && !refused) return null;
+    this.used.invalid_brief += 1;
+    if (refused) return [200, { status: 'rejected', reason: 'I can’t help with this topic.', suggestions: [] }];
+    if (invalid) {
+      return [200, { status: 'invalid', suggestions: [],
+        reason: 'We couldn’t understand this topic. Please describe what your presentation is about.' }];
+    }
+    return [200, { status: 'needs_clarification',
+      reason: 'Please tell me which specific aspect of technology you want to talk about.',
+      suggestions: ['Technology in everyday life for students', 'How technology changes the way we learn',
+        'Technology in entertainment and games'] }];
   }
 
   api(method, path, body) {
@@ -282,6 +310,8 @@ export class Backend {
       return [200, this.areaOut(area, current.rank)];
     }
     if (path === '/api/content/presentations/outline') {
+      const refused = this.briefCheck(body);
+      if (refused) return refused;
       this.used.generation += 1;
       const id = this.addDeck({ title: body.topic, topic: body.topic, duration_min: body.duration_min, goal: body.goal,
         tone: body.tone, theme: body.theme, status: 'outline' }, 9, false);
