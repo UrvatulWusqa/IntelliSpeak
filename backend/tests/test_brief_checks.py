@@ -4,7 +4,7 @@ Rule checks return their own codes (422) before any quota or Gemini call; the
 AI's check comes back in the outline request itself as a 200 verdict (invalid,
 needs_clarification or rejected; recorded Gemini replies in
 fixtures/gemini/outline_check_*.json). Refused briefs use no generation and have
-their own daily allowance.
+their own daily allowance; once it is used up, no new outline is made that day.
 """
 
 import json
@@ -18,7 +18,7 @@ from app.core.auth import AuthenticatedUser, get_current_user
 from app.services.llm import prompts
 from app.services.llm.fake_gateway import FakeGateway
 from app.services.llm.gemini_gateway import get_llm_gateway
-from app.services.supabase_gateway import QuotaExceeded
+from app.services.supabase_gateway import QuotaExceeded, SupabaseUnavailable
 from tests.test_outline_routes import BRIEF, FIXTURES, USER, Store, outline_reply
 
 URL = "/api/content/presentations/outline"
@@ -126,33 +126,59 @@ def test_generate_anyway_still_applies_the_rules(api):
 
 # -- the daily allowance of invalid briefs --------------------------------------------------
 
-def test_the_sixth_invalid_brief_is_refused_and_valid_briefs_still_work_until_the_generations_run_out(api):
+LIMIT_MESSAGE = "You've sent 5 briefs that couldn't be used today, so new outlines are paused until tomorrow."
+
+
+def test_after_five_invalid_briefs_no_new_outline_is_made_that_day(api):
     client, store, fake = api
-    for _ in range(5):
+    for _ in range(4):
         assert client.post(URL, json={**BRIEF, "topic": "asdfgh"}).json()["code"] == "topic_gibberish"
-    assert store.usage == []  # no generation was used
+    assert client.post(URL, json=BRIEF).status_code == 201  # below the limit a clear brief works
+    assert client.post(URL, json={**BRIEF, "topic": "asdfgh"}).json()["code"] == "topic_gibberish"  # the 5th
 
-    res = client.post(URL, json={**BRIEF, "topic": "asdfgh"})
-    assert res.status_code == 429
-    body = res.json()
-    assert body["code"] == "invalid_brief_limit" and body["limit"] == 5 and "resets_at" in body
-    assert body["detail"] == "You've sent 5 briefs that couldn't be used today. Try again tomorrow."
-    assert int(res.headers["Retry-After"]) > 0
-    assert len(store.invalid) == 5 and fake.calls == []
-
-    for _ in range(5):  # all 5 daily generations are still there
-        assert client.post(URL, json=BRIEF).status_code == 201
-    res = client.post(URL, json=BRIEF)
-    assert (res.status_code, res.json()["code"], res.json()["bucket"]) == (429, "ai_quota_exceeded", "generation")
+    for brief in ({**BRIEF, "topic": "asdfgh"}, BRIEF, {**BRIEF, "skip_ai_check": True}):
+        res = client.post(URL, json=brief)  # an invalid one, a clear one and Generate anyway
+        assert res.status_code == 429
+        body = res.json()
+        assert body["code"] == "invalid_brief_limit" and body["limit"] == 5 and "resets_at" in body
+        assert body["detail"] == LIMIT_MESSAGE
+        assert int(res.headers["Retry-After"]) > 0
+    assert len(store.invalid) == 5 and len(fake.calls) == 1 and len(store.usage) == 1  # nothing more used
 
     usage = client.get("/api/content/usage").json()
     assert usage["invalid_briefs"]["used"] == 5 and usage["invalid_briefs"]["limit"] == 5
-    assert usage["generation"]["used"] == 5
+    assert usage["generation"]["used"] == 1  # the other generations stay for scripts and regenerating
 
 
-def test_at_the_limit_a_brief_the_ai_refuses_gets_the_limit_message_and_its_generation_back(api):
+def test_at_the_limit_the_brief_is_refused_before_gemini(api):
     client, store, fake = api
     store.invalid = [USER] * 5
+    res = client.post(URL, json={**SHORT, "topic": VAGUE})
+    assert (res.status_code, res.json()["code"]) == (429, "invalid_brief_limit")
+    assert len(store.invalid) == 5 and store.usage == [] and fake.calls == []
+
+
+def test_the_limit_check_needs_the_database(api):
+    client, store, fake = api
+
+    async def down(*args, **kwargs):
+        raise SupabaseUnavailable("down")
+    store.ai_usage_counts = down
+    res = client.post(URL, json=BRIEF)
+    assert (res.status_code, res.json()["code"]) == (503, "service_unavailable") and fake.calls == []
+
+
+def test_a_brief_the_ai_stops_as_the_limit_is_reached_elsewhere_gets_the_limit_message_and_its_generation_back(api):
+    """Another tab used the last invalid brief while this one was with the AI."""
+    client, store, fake = api
+    store.invalid = [USER] * 4
+    real = store.ai_usage_counts
+
+    async def counts_then_fill(user_id, window_start):
+        found = await real(user_id, window_start)
+        store.invalid = [USER] * 5
+        return found
+    store.ai_usage_counts = counts_then_fill
     fake.queue("outline", recorded("needs_clarification")["reply"])
     res = client.post(URL, json={**SHORT, "topic": VAGUE})
     assert (res.status_code, res.json()["code"]) == (429, "invalid_brief_limit")

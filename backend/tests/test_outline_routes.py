@@ -172,6 +172,8 @@ def test_user_text_cannot_close_the_user_content_tag(api):
         ({"topic": "x" * 201}, "topic"),
         ({"duration_min": 1}, "duration_min"),
         ({"duration_min": 31}, "duration_min"),
+        ({"duration_min": 3}, "duration_min"),
+        ({"duration_min": 30}, "duration_min"),
         ({"goal": "entertain"}, "goal"),
         ({"audience": "aliens"}, "audience"),
         ({"notes": "x" * 1001}, "notes"),

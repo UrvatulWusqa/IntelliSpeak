@@ -38,9 +38,9 @@ export function verdictMessage({ status, reason } = {}) {
   return reason || VERDICT_FALLBACK[status] || '';
 }
 
-// Shown on the brief page when the limit is reached (FR2.8.5).
+// Shown on the brief page when the limit is reached (FR2.8.5): no new outline that day.
 export function invalidBriefLimitMessage(limit) {
-  return `You’ve sent ${limit ?? 5} briefs that couldn’t be used today. Try again tomorrow.`;
+  return `You’ve sent ${limit ?? 5} briefs that couldn’t be used today, so new outlines are paused until tomorrow.`;
 }
 
 const MESSAGES = {

@@ -7,7 +7,8 @@ ok), or gives a verdict: invalid (no meaning), needs_clarification (meaningful
 but vague) or rejected (harmful). A verdict is a normal answer, returned as 200
 ``{status, reason, suggestions}``; only suggestions that share a word with the
 topic are kept. A refused brief uses no generation and counts toward the day's
-invalid briefs (FR2.8.5). Regenerating an outline doesn't check again: its brief
+invalid briefs (FR2.8.5); once they are used up, no new outline is made that
+day, even from a clear brief (429 ``invalid_brief_limit``). Regenerating an outline doesn't check again: its brief
 was accepted already.
 """
 
@@ -186,6 +187,8 @@ async def create_outline(store, gateway: LLMGateway, settings: Settings, *, user
                          request: OutlineRequest) -> dict[str, Any] | BriefVerdict:
     """POST /presentations/outline: a new presentation in status outline, with its slides,
     or the AI's verdict on a brief it stopped."""
+    # After the day's invalid briefs, no new outline at all (FR2.8.5): checked first.
+    await quota.check_invalid_briefs(store, settings, user_id=user_id)
     problems = brief_rules.check_brief(request.topic, request.audience, request.audience_other)
     if problems:
         # Counted before any quota or Gemini call. At the day's limit the limit error replaces the rule's.

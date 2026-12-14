@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { INITIAL_BRIEF, briefPayload, validateBrief } from './brief';
+import { DURATION_OPTIONS, INITIAL_BRIEF, briefPayload, validateBrief } from './brief';
 import { loadBriefWords } from './briefRules';
 
 beforeAll(() => loadBriefWords());
@@ -34,11 +34,12 @@ describe('validateBrief', () => {
     expect(validateBrief(brief({ audience: 'panel', audience_other: '' }))).toEqual({});
   });
 
-  it('allows whole minutes from 2 to 30', () => {
-    for (const bad of ['', '1', '31', '2.5', 'eight']) {
+  it('allows only the lengths in the menu: 2, 5, 8 or 10 minutes', () => {
+    expect(DURATION_OPTIONS.map((o) => o.label)).toEqual(['2 mins', '5 mins', '8 mins', '10 mins']);
+    for (const bad of ['', '1', '3', '30', '2.5', 'eight']) {
       expect(validateBrief(brief({ duration_min: bad })).duration_min).toBeDefined();
     }
-    for (const ok of ['2', '30']) expect(validateBrief(brief({ duration_min: ok }))).toEqual({});
+    for (const ok of ['2', '5', '8', '10']) expect(validateBrief(brief({ duration_min: ok }))).toEqual({});
   });
 
   it('limits notes to 1,000 characters', () => {
@@ -49,8 +50,8 @@ describe('validateBrief', () => {
 
 describe('briefPayload', () => {
   it('trims text, converts minutes and drops the custom audience unless chosen', () => {
-    expect(briefPayload(brief({ topic: '  Sleep  ', duration_min: '12', notes: ' a ', audience_other: 'x' }))).toEqual({
-      topic: 'Sleep', audience: 'classmates', audience_other: null, duration_min: 12, goal: 'inform',
+    expect(briefPayload(brief({ topic: '  Sleep  ', duration_min: '10', notes: ' a ', audience_other: 'x' }))).toEqual({
+      topic: 'Sleep', audience: 'classmates', audience_other: null, duration_min: 10, goal: 'inform',
       tone: 'conversational', theme: 'indigo', notes: 'a', use_profile: true,
     });
     expect(briefPayload(brief({ audience: 'other', audience_other: ' Nurses ' })).audience_other).toBe('Nurses');

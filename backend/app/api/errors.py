@@ -48,7 +48,7 @@ MESSAGES: dict[str, str] = {
     "audience_other_required": "Describe your audience in a few words.",
     "audience_other_length": "Describe your audience in 3 to 100 characters.",
     "audience_other_invalid": "Describe your audience in real words, for example hospital staff.",
-    "invalid_brief_limit": "You've sent 5 briefs that couldn't be used today. Try again tomorrow.",
+    "invalid_brief_limit": "You've sent 5 briefs that couldn't be used today, so new outlines are paused until tomorrow.",
     # Coaching (spec 6.9)
     "no_more_exercises": "You've done every exercise for this area at your level. Nice work.",
     # Module 4 recordings (Module 4 spec 5.3). not_found and file_too_large get

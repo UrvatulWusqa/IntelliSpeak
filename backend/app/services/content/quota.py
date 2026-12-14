@@ -7,7 +7,7 @@
 * Briefs the server refuses (rule checks, or the AI's check of a new outline)
   have their own daily allowance, ``invalid_brief`` (FR2.8.5). They never use a
   generation; one the AI judged still counts toward the project guard, because
-  Gemini was asked.
+  Gemini was asked. Once it is used up, no new outline can be made that day.
 * The day runs from midnight to midnight Pacific time, when Gemini's own
   limits reset, so it follows US daylight saving.
 
@@ -53,7 +53,7 @@ QUOTA_MESSAGES = {
     "refine": "You've used today's refine messages. They reset at midnight Pacific time.",
 }
 BUSY_MESSAGE = "AI is busy today. Try again after the daily reset."
-INVALID_BRIEF_MESSAGE = "You've sent {n} briefs that couldn't be used today. Try again tomorrow."
+INVALID_BRIEF_MESSAGE = "You've sent {n} briefs that couldn't be used today, so new outlines are paused until tomorrow."
 
 
 class Uncounted(Exception):
@@ -153,6 +153,20 @@ def invalid_brief_error(settings: Settings, now: datetime) -> AppError:
     limit = settings.user_daily_invalid_briefs
     return AppError(429, "invalid_brief_limit", INVALID_BRIEF_MESSAGE.format(n=limit),
                     extra={**extra, "limit": limit}, headers=headers)
+
+
+async def check_invalid_briefs(store: QuotaStore, settings: Settings, *, user_id: str,
+                               now: datetime | None = None) -> None:
+    """Raises ``invalid_brief_limit`` once the user has sent the day's allowance of
+    invalid briefs: from then on no new outline is made that day, even from a clear brief."""
+    now = _now(now)
+    try:
+        counts = await store.ai_usage_counts(user_id, window_start(now))
+    except SupabaseUnavailable as exc:
+        logger.error("Could not read invalid briefs: %s", exc)
+        raise AppError(503, "service_unavailable") from exc
+    if counts.get("invalid_brief", 0) >= settings.user_daily_invalid_briefs:
+        raise invalid_brief_error(settings, now)
 
 
 async def record_invalid_brief(store: QuotaStore, settings: Settings, *, user_id: str,

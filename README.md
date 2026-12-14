@@ -250,6 +250,7 @@ with `frontend/src/lib/briefWords/`, is kept equal by tests and by the shared ca
 browser loads the lists on demand; if they fail to load or take more than 5 seconds, it checks
 without them and the server's checks decide.
 A refused brief uses no generation; each user may send `USER_DAILY_INVALID_BRIEFS` (default 5) a day.
+After that, no new outline can be created until the daily reset, even from a clear brief.
 
 #### LibreOffice (optional, for imports)
 

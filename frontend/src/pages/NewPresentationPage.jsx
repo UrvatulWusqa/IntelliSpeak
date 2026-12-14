@@ -13,7 +13,7 @@ import {
   errorMessage, fieldErrors, invalidBriefLimitMessage, verdictMessage,
 } from '../lib/errorMessages';
 import {
-  AUDIENCE_OPTIONS, GOALS, INITIAL_BRIEF, TONES, briefPayload, validateBrief,
+  AUDIENCE_OPTIONS, DURATION_OPTIONS, GOALS, INITIAL_BRIEF, TONES, briefPayload, validateBrief,
 } from '../lib/brief';
 import { briefWordsState, loadBriefWords } from '../lib/briefRules';
 
@@ -103,6 +103,7 @@ export default function NewPresentationPage() {
 
   const submit = (e) => {
     e.preventDefault();
+    if (atInvalidLimit) return; // no new outline today (FR2.8.5)
     if (!valid) { // never sent, so it counts toward no limit
       setShown((s) => ({ ...s, ...Object.fromEntries(Object.keys(found).map((f) => [f, true])) }));
       if (found.notes) setMoreOpen(true);
@@ -125,7 +126,8 @@ export default function NewPresentationPage() {
   const canGenerateAnyway = clarify && valid && samePayload(briefPayload(form), clarify.payload);
   const describedBy = (field) => (errors[field] ? `${field}-error` : undefined);
   let disabledReason = '';
-  if (words === 'loading') disabledReason = 'Getting the topic checks ready…';
+  if (atInvalidLimit) disabledReason = 'New outlines are paused until tomorrow.';
+  else if (words === 'loading') disabledReason = 'Getting the topic checks ready…';
   else if (!valid && !busy && !outOfGenerations) {
     disabledReason = topic ? 'Fix the fields above to create the outline.' : 'Enter your topic to create the outline.';
   }
@@ -140,7 +142,7 @@ export default function NewPresentationPage() {
         {formError && <Alert kind="error">{formError}</Alert>}
         {!formError && atInvalidLimit && (
           <Alert kind="warning">
-            {invalidBriefLimitMessage(invalid.limit)} A complete, clear brief can still be sent.
+            {invalidBriefLimitMessage(invalid.limit)}
           </Alert>
         )}
 
@@ -171,7 +173,7 @@ export default function NewPresentationPage() {
             )}
             {canGenerateAnyway && (
               <div className="clarify-anyway">
-                <button type="button" className="btn btn-outline" disabled={busy || outOfGenerations}
+                <button type="button" className="btn btn-outline" disabled={busy || outOfGenerations || atInvalidLimit}
                   onClick={() => send(briefPayload(form, { skipAiCheck: true }))}>
                   Generate anyway
                 </button>
@@ -187,10 +189,12 @@ export default function NewPresentationPage() {
               {AUDIENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </FormField>
-          <FormField id="duration_min" label="Length in minutes" error={errors.duration_min}>
-            <input id="duration_min" type="number" inputMode="numeric" min={2} max={30} step={1}
-              value={form.duration_min} onChange={onInput('duration_min')} onBlur={onBlur('duration_min')}
-              aria-invalid={Boolean(errors.duration_min)} aria-describedby={describedBy('duration_min')} />
+          <FormField id="duration_min" label="Length" error={errors.duration_min}>
+            <select id="duration_min" value={form.duration_min} onChange={onInput('duration_min')}
+              onBlur={onBlur('duration_min')} aria-invalid={Boolean(errors.duration_min)}
+              aria-describedby={describedBy('duration_min')}>
+              {DURATION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
           </FormField>
         </div>
 
@@ -239,7 +243,7 @@ export default function NewPresentationPage() {
             <UsageHint usage={usage} id="usage-hint" />
             {disabledReason && <span id="create-hint" className="small muted">{disabledReason}</span>}
           </div>
-          <button type="submit" className="btn btn-primary btn-lg" disabled={busy || outOfGenerations || !valid}
+          <button type="submit" className="btn btn-primary btn-lg" disabled={busy || outOfGenerations || atInvalidLimit || !valid}
             aria-describedby={disabledReason ? 'usage-hint create-hint' : 'usage-hint'}>
             {busy ? 'Creating outline…' : <>Create outline <ArrowRight size={18} aria-hidden="true" /></>}
           </button>

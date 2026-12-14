@@ -271,17 +271,18 @@ export class Backend {
   // The AI's check of a new brief (FR2.2.1), standing in for Gemini with the recorded
   // verdicts: a vague topic needs clarification (unless sent with skip_ai_check),
   // lorem ipsum is invalid, "inferior" is rejected. A verdict is a 200, not an error,
-  // and counts as an invalid brief, 5 a day (FR2.8.5). "Server breaks" is a real 500.
+  // and counts as an invalid brief, 5 a day (FR2.8.5); after the 5th, no new outline
+  // is made that day, even from a clear brief. "Server breaks" is a real 500.
   briefCheck(body) {
     if (/^server breaks/i.test(body.topic)) return [500, { detail: 'Internal Server Error' }];
+    if (this.used.invalid_brief >= 5) {
+      return [429, { detail: 'You’ve sent 5 briefs that couldn’t be used today, so new outlines are paused until tomorrow.',
+        code: 'invalid_brief_limit', limit: 5, resets_at: this.usage().invalid_briefs.resets_at }];
+    }
     const vague = /^technology in general$/i.test(body.topic) && !body.skip_ai_check;
     const invalid = /lorem ipsum/i.test(body.topic);
     const refused = /inferior/i.test(body.topic);
     if (!vague && !invalid && !refused) return null;
-    if (this.used.invalid_brief >= 5) {
-      return [429, { detail: 'You’ve sent 5 briefs that couldn’t be used today. Try again tomorrow.',
-        code: 'invalid_brief_limit', limit: 5, resets_at: this.usage().invalid_briefs.resets_at }];
-    }
     this.used.invalid_brief += 1;
     if (refused) return [200, { status: 'rejected', reason: 'I can’t help with this topic.', suggestions: [] }];
     if (invalid) {

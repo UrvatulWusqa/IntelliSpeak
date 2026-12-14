@@ -24,7 +24,7 @@ async function moveOn(page, url, timeout, what) {
 export async function briefToOutline({ page, base, check, shot }) {
   await page.goto(`${base}/presentations/new`);
   await page.locator('#topic').fill('Social media and student mental health');
-  await page.locator('#duration_min').fill('5');
+  await page.locator('#duration_min').selectOption('5');
   await page.getByRole('button', { name: 'Persuade', exact: true }).click();
   await shot('flow-1-brief');
   await page.getByRole('button', { name: /Create outline/ }).click();
@@ -123,13 +123,25 @@ export async function briefChecks({ page, base, check, shot }, backend) {
   backend.used.invalid_brief = 5;
   await page.locator('#topic').fill('Lorem ipsum dolor sit amet');
   await create.click();
-  await page.getByText('You’ve sent 5 briefs that couldn’t be used today. Try again tomorrow.').waitFor();
-  check(true, 'brief checks: the 6th invalid brief shows the daily limit');
+  const limitText = 'You’ve sent 5 briefs that couldn’t be used today, so new outlines are paused until tomorrow.';
+  await page.getByText(limitText).waitFor();
+  check(true, 'brief checks: a brief sent after the 5th invalid one shows the daily limit');
+  await page.waitForFunction(() => [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.includes('Create outline'))?.disabled, null, { timeout: 5000 });
+  check(true, 'brief checks: Create outline is turned off once the limit is known');
   await page.reload();
   await page.locator('.alert-warning').waitFor();
-  check((await page.locator('.alert-warning').innerText()).includes('You’ve sent 5 briefs'),
+  check((await page.locator('.alert-warning').innerText()).includes(limitText),
     'brief checks: the page shows the limit when it opens');
-  check(await page.getByText('Uses 1 of', { exact: false }).isVisible(), 'brief checks: generations are still offered');
+  await page.locator('#topic').fill('Climate change in Pakistan');
+  await page.getByText('New outlines are paused until tomorrow.', { exact: true }).waitFor();
+  check(await create.isDisabled(), 'brief checks: at the limit even a clear brief can’t be sent');
+  const outlinesSent = backend.sent.filter((s) => s.path === '/api/content/presentations/outline').length;
+  await page.locator('#topic').press('Enter');
+  await page.waitForTimeout(500);
+  check(backend.sent.filter((s) => s.path === '/api/content/presentations/outline').length === outlinesSent,
+    'brief checks: pressing Enter at the limit sends nothing');
+  backend.used.invalid_brief = 0; // a new day, for the steps after this one
 }
 
 // FR2.2.1: if the word lists don't load (an error, or more than 5 seconds), Create

@@ -24,6 +24,8 @@ export const TONES = [
   { value: 'formal', label: 'Formal' },
   { value: 'inspiring', label: 'Inspiring' },
 ];
+// The talk lengths a new outline can have, in minutes (FR2.2.1); the server allows the same.
+export const DURATION_OPTIONS = [2, 5, 8, 10].map((m) => ({ value: String(m), label: `${m} mins` }));
 export const INITIAL_BRIEF = {
   topic: '', audience: 'classmates', audience_other: '', duration_min: '8', goal: 'inform',
   tone: 'conversational', theme: 'indigo', notes: '',
@@ -36,8 +38,7 @@ export function validateBrief(form) {
   if (!errors.topic && [...form.topic.trim()].length > BRIEF_RULES.topic_max_chars) {
     errors.topic = 'Keep the topic under 200 characters.';
   }
-  const minutes = Number(form.duration_min);
-  if (!Number.isInteger(minutes) || minutes < 2 || minutes > 30) errors.duration_min = 'Choose a whole number from 2 to 30.';
+  if (!DURATION_OPTIONS.some((o) => o.value === String(form.duration_min))) errors.duration_min = 'Choose a length.';
   if (!form.goal) errors.goal = 'Choose a goal.';
   if (form.notes.trim().length > BRIEF_RULES.notes_max_chars) errors.notes = 'Keep this under 1,000 characters.';
   return errors;

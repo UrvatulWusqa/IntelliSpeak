@@ -54,6 +54,9 @@ Tone = Literal["conversational", "formal", "inspiring"]
 Theme = Literal["indigo", "ocean", "sunrise", "graphite"]
 
 
+OUTLINE_DURATIONS = (2, 5, 8, 10)
+
+
 class OutlineRequest(BaseModel):
     # Defaults are validated too, so audience_other is cleared whenever audience isn't "other".
     model_config = ConfigDict(validate_default=True)
@@ -65,7 +68,8 @@ class OutlineRequest(BaseModel):
     audience: AudienceKey
     # Required when audience is "other", e.g. "hospital staff" or "Grade 9 students".
     audience_other: _text(RULES["audience_other_max_chars"]) | None = None
-    duration_min: int = Field(ge=2, le=30)
+    # The talk lengths the New presentation menu offers (FR2.2.1).
+    duration_min: int
     goal: Goal
     tone: Tone = "conversational"
     theme: Theme = "indigo"
@@ -74,6 +78,13 @@ class OutlineRequest(BaseModel):
     # "Generate anyway" after the AI asked for a clearer brief: skips that question
     # (the rule checks still apply, and a harmful topic is still refused).
     skip_ai_check: bool = False
+
+    @field_validator("duration_min")
+    @classmethod
+    def _offered_length(cls, value: int) -> int:
+        if value not in OUTLINE_DURATIONS:
+            raise ValueError("Choose 2, 5, 8 or 10 minutes.")
+        return value
 
     @field_validator("audience_other")
     @classmethod

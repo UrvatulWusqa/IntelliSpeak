@@ -60,7 +60,7 @@ describe('brief checks (FR2.2.1, FR2.8.5)', () => {
       .toBe('We couldn’t understand this topic. Please describe what your presentation is about.');
     expect(verdictMessage({ status: 'rejected' })).toBe('We can’t make an outline for this topic.');
     expect(errorMessage({ code: 'invalid_brief_limit', data: { limit: 5 } }))
-      .toBe('You’ve sent 5 briefs that couldn’t be used today. Try again tomorrow.');
+      .toBe('You’ve sent 5 briefs that couldn’t be used today, so new outlines are paused until tomorrow.');
   });
 });
 
