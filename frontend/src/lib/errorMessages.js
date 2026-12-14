@@ -1,13 +1,53 @@
 // What the user sees for each API error code (spec 5.3). Wording lives here
 // only, so it changes in one place.
 
+import { BRIEF_RULES as R } from './briefRules';
+
 export function formatResetTime(resetsAt) {
   if (!resetsAt) return 'midnight Pacific time';
   return new Date(resetsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+// The brief's rule checks (FR2.2.1), from lib/briefRules.js in the browser or
+// the server's 422 with the same codes.
+const BRIEF_RULE_MESSAGES = {
+  topic_required: 'Enter a topic.',
+  topic_too_short: `Enter a topic of at least ${R.topic_min_chars} characters.`,
+  topic_needs_words: `Describe your topic in at least ${R.topic_min_words} words.`,
+  topic_gibberish: 'This doesn’t look like a topic yet. Describe what your talk is about in a few words.',
+  topic_repeats: 'Remove the repeated letters from your topic.',
+  topic_unrecognised: 'Use at least one everyday word that says what your talk is about.',
+  audience_other_required: 'Describe your audience in a few words.',
+  audience_other_length: `Describe your audience in ${R.audience_other_min_chars} to ${R.audience_other_max_chars} characters.`,
+  audience_other_invalid: 'Describe your audience in real words, for example hospital staff.',
+};
+
+export function briefRuleMessage(code) {
+  return BRIEF_RULE_MESSAGES[code];
+}
+
+// The AI's verdict on a brief (FR2.2.1), a 200 answer from POST /presentations/outline.
+// The server sends the reason; these are used if it doesn't.
+const VERDICT_FALLBACK = {
+  invalid: 'We couldn’t understand this topic. Please describe what your presentation is about.',
+  needs_clarification: 'The AI needs a clearer topic.',
+  rejected: 'We can’t make an outline for this topic.',
+};
+
+export function verdictMessage({ status, reason } = {}) {
+  return reason || VERDICT_FALLBACK[status] || '';
+}
+
+// Shown on the brief page when the limit is reached (FR2.8.5).
+export function invalidBriefLimitMessage(limit) {
+  return `You’ve sent ${limit ?? 5} briefs that couldn’t be used today. Try again tomorrow.`;
+}
+
 const MESSAGES = {
   validation_error: 'Some fields need fixing.',
+  ...BRIEF_RULE_MESSAGES,
+  // The daily allowance of briefs the server refused (FR2.8.5)
+  invalid_brief_limit: ({ limit }) => invalidBriefLimitMessage(limit),
   not_found: 'We couldn’t find that presentation.',
   ai_quota_exceeded: ({ bucket }) => (bucket === 'refine'
     ? 'You’ve used today’s refine messages. They reset at {time}.'
@@ -51,10 +91,13 @@ export function errorMessage(error) {
   return template.replace('{time}', formatResetTime(data.resets_at));
 }
 
-// Field messages from a validation_error, keyed by field name.
+// Field messages from a validation_error, or from a brief that broke a rule
+// (each error then has a code), keyed by field name.
 export function fieldErrors(error) {
-  if (error?.code !== 'validation_error') return {};
-  return Object.fromEntries((error.data?.errors ?? []).map((e) => [e.field, e.message]));
+  const list = error?.data?.errors ?? [];
+  if (error?.code === 'validation_error') return Object.fromEntries(list.map((e) => [e.field, e.message]));
+  if (!BRIEF_RULE_MESSAGES[error?.code]) return {};
+  return Object.fromEntries(list.map((e) => [e.field, BRIEF_RULE_MESSAGES[e.code] ?? e.message]));
 }
 
 // Why a script job failed: the server's message (job_label), else the code's.

@@ -223,3 +223,29 @@ def test_assign_more_returns_the_count_and_other_failures_are_unavailable():
     with pytest.raises(SupabaseUnavailable):
         run(make_gateway(lambda r: httpx.Response(500, json={"message": "boom"}))
             .assign_more_exercises("u1", "pausing", "beginner"))
+
+
+def test_record_invalid_brief_calls_the_rpc_and_maps_the_limit():
+    from datetime import datetime, timezone
+
+    from app.services.supabase_gateway import QuotaExceeded
+
+    seen = {}
+    window = datetime(2026, 12, 14, 8, tzinfo=timezone.utc)
+
+    def handler(request):
+        seen.update(path=request.url.path, body=json.loads(request.content),
+                    key=request.headers.get("apikey"))
+        return httpx.Response(200, json=42)
+
+    assert run(make_gateway(handler).record_invalid_brief(user_id="u1", user_limit=5, window_start=window)) == 42
+    assert seen == {"path": "/rest/v1/rpc/record_invalid_brief", "key": "sb_secret_y",
+                    "body": {"p_user": "u1", "p_limit": 5, "p_window_start": window.isoformat()}}
+
+    refused = make_gateway(lambda r: httpx.Response(400, json={"code": "P0001", "message": "user_quota"}))
+    with pytest.raises(QuotaExceeded) as exc:
+        run(refused.record_invalid_brief(user_id="u1", user_limit=5, window_start=window))
+    assert exc.value.scope == "user"
+    with pytest.raises(SupabaseUnavailable):
+        run(make_gateway(lambda r: httpx.Response(500, json={"message": "boom"}))
+            .record_invalid_brief(user_id="u1", user_limit=5, window_start=window))

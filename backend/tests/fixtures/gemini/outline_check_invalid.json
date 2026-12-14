@@ -1,0 +1,11 @@
+{
+  "_comment": "Real Gemini reply (gemini-2.5-flash, 1 request(s)), recorded 14 December 2026 for the brief check of a new outline (FR2.2.1): topic 'Lorem ipsum dolor sit amet', Classmates, 5 minutes, inform, with the check.",
+  "input_tokens": 600,
+  "output_tokens": 39,
+  "reply": {
+    "status": "invalid",
+    "slides": [],
+    "reason": "The topic uses placeholder text and has no meaning.",
+    "suggestions": []
+  }
+}

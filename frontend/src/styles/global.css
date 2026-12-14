@@ -391,6 +391,16 @@ button.chip:focus-visible { outline: 3px solid var(--primary-ring); outline-offs
 .privacy-note svg { flex-shrink: 0; margin-top: 2px; color: var(--success); }
 .form-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 1.25rem; }
 .usage-out { color: var(--warning); font-weight: 600; }
+.form-footer-hints { display: flex; flex-direction: column; gap: 0.25rem; }
+/* The AI's question about a brief (FR2.2.1): its reason, suggested topics and Generate anyway. */
+.clarify-panel { background: var(--info-soft); border: 1px solid #b2ddff; border-radius: var(--radius-sm); padding: 1rem; margin: -0.25rem 0 1.25rem; }
+.clarify-panel:focus { outline: 3px solid var(--primary-ring); outline-offset: 2px; }
+.clarify-title { display: flex; gap: 0.5rem; align-items: center; font-size: 1rem; margin: 0 0 0.4rem; color: var(--info); }
+.clarify-reason { margin: 0 0 0.75rem; }
+.clarify-panel .chips { margin-top: 0.4rem; }
+.clarify-panel button.chip { background: var(--surface); text-align: left; }
+.clarify-panel button.chip.selected { background: var(--primary-soft); }
+.clarify-anyway { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; }
 
 .outline-card { padding: 0; overflow: hidden; }
 .outline-list { list-style: none; margin: 0; padding: 0; }

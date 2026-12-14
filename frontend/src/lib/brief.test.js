@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { INITIAL_BRIEF, briefPayload, validateBrief } from './brief';
+import { loadBriefWords } from './briefRules';
+
+beforeAll(() => loadBriefWords());
 
 const brief = (over = {}) => ({ ...INITIAL_BRIEF, topic: 'Social media and sleep', ...over });
 
@@ -10,8 +13,19 @@ describe('validateBrief', () => {
 
   it('checks the topic length after trimming', () => {
     expect(validateBrief(brief({ topic: '  abcd  ' })).topic).toMatch(/at least 5/);
-    expect(validateBrief(brief({ topic: 'x'.repeat(201) })).topic).toMatch(/200/);
-    expect(validateBrief(brief({ topic: 'x'.repeat(200) })).topic).toBeUndefined();
+    // Real words: a run of one letter is now a repeat (FR2.2.1).
+    const long = (n) => 'Sleep and study '.repeat(13).slice(0, n);
+    expect(validateBrief(brief({ topic: long(201) })).topic).toMatch(/200/);
+    expect(validateBrief(brief({ topic: long(200) })).topic).toBeUndefined();
+  });
+
+  it('applies the topic and audience rules with their messages (FR2.2.1)', () => {
+    expect(validateBrief(brief({ topic: 'asdfgh jkl' })).topic).toMatch(/doesn’t look like a topic/);
+    expect(validateBrief(brief({ topic: 'aaaaaa' })).topic).toMatch(/repeated letters/);
+    expect(validateBrief(brief({ topic: '12345 67890' })).topic).toMatch(/at least 2 words/);
+    expect(validateBrief(brief({ topic: 'Pakistan mein taleem ka nizam' }))).toEqual({});
+    expect(validateBrief(brief({ audience: 'other', audience_other: 'HR' })).audience_other).toMatch(/3 to 100/);
+    expect(validateBrief(brief({ audience: 'other', audience_other: 'asdf' })).audience_other).toMatch(/real words/);
   });
 
   it('needs a description only when the audience is Other', () => {
@@ -40,5 +54,10 @@ describe('briefPayload', () => {
       tone: 'conversational', theme: 'indigo', notes: 'a', use_profile: true,
     });
     expect(briefPayload(brief({ audience: 'other', audience_other: ' Nurses ' })).audience_other).toBe('Nurses');
+  });
+
+  it('adds skip_ai_check only for Generate anyway', () => {
+    expect(briefPayload(brief())).not.toHaveProperty('skip_ai_check');
+    expect(briefPayload(brief(), { skipAiCheck: true }).skip_ai_check).toBe(true);
   });
 });

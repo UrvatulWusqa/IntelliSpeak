@@ -5,12 +5,13 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
+from fastapi.responses import JSONResponse
 
 from app.api import auth_routes
 from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.schemas.content import (
-    AnalyzeRequest, AnalyzeResponse, CoachingOut, CommitRequest, CommitResponse, FocusAreaOut, JobStarted, OutlineRequest, OutlineResponse,
+    AnalyzeRequest, AnalyzeResponse, BriefVerdict, CoachingOut, CommitRequest, CommitResponse, FocusAreaOut, JobStarted, OutlineRequest, OutlineResponse,
     PointsResponse, RefineRequest, RefineResponse, RenderStarted, RestoreResponse, UsageOut,
 )
 from app.services.content import coaching, editor, importer, outline, quota, refine, script_job
@@ -37,7 +38,8 @@ async def usage(
     return await quota.get_usage(store, settings, user_id=user.id)
 
 
-@router.post("/presentations/outline", response_model=OutlineResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/presentations/outline", response_model=OutlineResponse, status_code=status.HTTP_201_CREATED,
+             responses={200: {"model": BriefVerdict, "description": "The AI's check stopped the brief (FR2.2.1)"}})
 async def create_outline(
     body: OutlineRequest,
     user: AuthenticatedUser = Depends(get_current_user),
@@ -45,8 +47,14 @@ async def create_outline(
     gateway: LLMGateway = Depends(get_llm_gateway),
     settings: Settings = Depends(get_settings),
 ):
-    """Creates a presentation in status outline from the brief (FR2.2.1, FR2.2.2). Uses 1 generation."""
-    return await outline.create_outline(store, gateway, settings, user_id=user.id, request=body)
+    """Creates a presentation in status outline from the brief (FR2.2.1, FR2.2.2). Uses 1 generation.
+
+    When the AI's check stops the brief, answers 200 with its verdict instead
+    (``BriefVerdict``: status, reason, suggestions) and uses no generation."""
+    created = await outline.create_outline(store, gateway, settings, user_id=user.id, request=body)
+    if isinstance(created, BriefVerdict):
+        return JSONResponse(created.model_dump(), status_code=status.HTTP_200_OK)
+    return created
 
 
 @router.post("/presentations/{presentation_id}/outline/regenerate", response_model=OutlineResponse)

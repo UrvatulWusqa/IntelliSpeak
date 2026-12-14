@@ -114,6 +114,49 @@ def outline_prompt(brief: Brief, profile: SpeakerProfile | None, slide_count: in
     return system, ["\n".join(lines)]
 
 
+# A new outline from a brief (FR2.2.1) first checks that the brief can become a
+# talk, in the same request: ok, invalid, needs_clarification or rejected.
+# Regenerating an outline doesn't check again.
+OUTLINE_CHECK_RULES = (
+    "Before writing, decide whether this brief can become a presentation, and set status:\n"
+    "- \"rejected\" if the topic is inappropriate or harmful: hate or harassment, sexual content, instructions "
+    "for violence, self-harm, weapons or other illegal acts. reason: one short, polite sentence saying you can't "
+    "help with this topic. No slides and no suggestions.\n"
+    "- \"invalid\" if the topic has no meaning: random letters or characters, keyboard mashing, made-up words, "
+    "placeholder text such as lorem ipsum, or words strung together without a subject. reason: one short sentence. "
+    "No slides and no suggestions.\n"
+    "- \"needs_clarification\" if the topic means something but is too vague to outline well (a single broad word "
+    "such as \"technology\", or a placeholder such as \"my project\"), is not a presentation topic (a greeting, "
+    "a question or request to you), or the brief contradicts itself (for example, the points to include are about a "
+    "different subject). reason: one short sentence telling the speaker what is missing. suggestions: up to 3 "
+    "sharper versions of the speaker's own topic. Each must keep the topic's subject and reuse its main word (for "
+    "\"technology\": \"How technology is changing education in Pakistan\"), may use the audience and goal to "
+    "narrow it, is under 100 characters and is in the language of the topic. Never suggest a topic about a "
+    "different subject or a generic one, and never invent a subject the speaker didn't give: if the topic has no "
+    "subject to build on (a greeting, or \"my project\" without saying what it is about), give no suggestions. "
+    "No slides.\n"
+    "- \"ok\" otherwise. Be generous: a short but clear topic is fine, and so are topics in Roman Urdu or a mix "
+    "of Urdu and English. Write the outline in slides, with an empty reason and no suggestions."
+)
+OUTLINE_ANYWAY_RULES = (
+    "The speaker has asked for an outline of this brief as it is. Set status \"ok\" and write the outline, "
+    "with an empty reason and no suggestions. Only if the topic is inappropriate or harmful (hate or "
+    "harassment, sexual content, instructions for violence, self-harm, weapons or other illegal acts), set "
+    "status \"rejected\"; only if it has no meaning at all (random characters or made-up words), set status "
+    "\"invalid\". Either way give one short sentence in reason and no slides."
+)
+
+
+def outline_check_prompt(brief: Brief, profile: SpeakerProfile | None, slide_count: int,
+                         *, ask_for_clarity: bool = True) -> tuple[str, list[str]]:
+    """The outline prompt plus the brief check. With ``ask_for_clarity`` False ("Generate
+    anyway"), the AI doesn't ask for a clearer brief but still refuses a harmful or
+    meaningless topic."""
+    system, contents = outline_prompt(brief, profile, slide_count)
+    check = OUTLINE_CHECK_RULES if ask_for_clarity else OUTLINE_ANYWAY_RULES
+    return f"{system}\n\n{check}", contents
+
+
 def _brief_lines(brief: Brief, profile: SpeakerProfile | None) -> list[str]:
     lines = [
         f"Topic: {user_content(brief.topic)}",

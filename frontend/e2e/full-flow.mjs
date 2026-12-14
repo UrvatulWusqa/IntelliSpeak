@@ -54,6 +54,8 @@ try {
   const ticks = backend.sent.filter((s) => s.path.startsWith('/rest/v1/user_exercises'));
   check(ticks.length === 3 && ticks.every((s) => Object.keys(s.body).join() === 'completed_at'),
     'exercises: ticks change only completed_at');
+  await steps.briefChecks(ctx, backend);
+  await steps.briefWithoutWordLists(ctx, backend);
 } catch (err) {
   check(false, `stopped: ${err.message.split('\n')[0]}`);
   await page.screenshot({ path: `${OUT}flow-stopped.png`, fullPage: true });

@@ -12,6 +12,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator
 
+from app.services.content.brief_rules import RULES
+
 # ---------------------------------------------------------------------------
 # GET /api/content/usage
 # ---------------------------------------------------------------------------
@@ -26,6 +28,8 @@ class UsageBucket(BaseModel):
 class UsageOut(BaseModel):
     generation: UsageBucket
     refine: UsageBucket
+    # Briefs the server refused today (FR2.8.5): rule checks or the AI's check.
+    invalid_briefs: UsageBucket
 
 
 def _text(max_length: int, min_length: int = 0):
@@ -51,28 +55,30 @@ Theme = Literal["indigo", "ocean", "sunrise", "graphite"]
 
 
 class OutlineRequest(BaseModel):
-    # Defaults are validated too, so a missing audience_other is caught when audience is "other".
+    # Defaults are validated too, so audience_other is cleared whenever audience isn't "other".
     model_config = ConfigDict(validate_default=True)
 
-    topic: _text(200, 5)
+    # The words in the topic and the custom audience are checked by
+    # app/services/content/brief_rules.py, which returns a code for each problem
+    # (FR2.2.1). Only the length caps the form enforces itself are checked here.
+    topic: _text(RULES["topic_max_chars"])
     audience: AudienceKey
     # Required when audience is "other", e.g. "hospital staff" or "Grade 9 students".
-    audience_other: _text(100) | None = None
+    audience_other: _text(RULES["audience_other_max_chars"]) | None = None
     duration_min: int = Field(ge=2, le=30)
     goal: Goal
     tone: Tone = "conversational"
     theme: Theme = "indigo"
-    notes: _text(1000) = ""
+    notes: _text(RULES["notes_max_chars"]) = ""
     use_profile: bool = True
+    # "Generate anyway" after the AI asked for a clearer brief: skips that question
+    # (the rule checks still apply, and a harmful topic is still refused).
+    skip_ai_check: bool = False
 
     @field_validator("audience_other")
     @classmethod
-    def _other_needs_words(cls, value: str | None, info: ValidationInfo) -> str | None:
-        if info.data.get("audience") != "other":
-            return None
-        if not value or len(value) < 2:
-            raise ValueError("Describe your audience in a few words.")
-        return value
+    def _only_for_other(cls, value: str | None, info: ValidationInfo) -> str | None:
+        return value if info.data.get("audience") == "other" else None
 
     @property
     def audience_label(self) -> str:
@@ -92,6 +98,15 @@ class OutlineResponse(BaseModel):
     slides: list[OutlineSlideOut]
 
 
+class BriefVerdict(BaseModel):
+    """200 from POST /presentations/outline when the AI's check stops the brief (FR2.2.1).
+    Not an error: the request worked, and the page shows the verdict."""
+
+    status: Literal["invalid", "needs_clarification", "rejected"]
+    reason: str
+    suggestions: list[str] = []
+
+
 # ---------------------------------------------------------------------------
 # Gemini output schemas (spec 7.4)
 # ---------------------------------------------------------------------------
@@ -104,6 +119,20 @@ class OutlineSlide(BaseModel):
 
 class OutlineOut(BaseModel):
     slides: Annotated[list[OutlineSlide], Field(min_length=3, max_length=25)]
+
+
+OutlineStatus = Literal["ok", "invalid", "needs_clarification", "rejected"]
+
+
+class OutlineCheckOut(BaseModel):
+    """A new outline from a brief (FR2.2.1): the AI either writes the outline (status
+    ok) or gives its verdict: invalid (no meaning), needs_clarification (meaningful
+    but vague, with sharper versions of the topic to try) or rejected (harmful)."""
+
+    status: OutlineStatus = "ok"
+    slides: Annotated[list[OutlineSlide], Field(max_length=25)] = []
+    reason: _text(300) = ""
+    suggestions: Annotated[list[_text(120)], Field(max_length=3)] = []
 
 
 Layout = Literal["title", "section", "points", "two_column", "statement", "closing"]

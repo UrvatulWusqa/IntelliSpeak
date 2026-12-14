@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # Module 2: per-user daily AI limits (FR2.8.1). They reset at midnight Pacific time.
     user_daily_generations: int = 5
     user_daily_refines: int = 15
+    # Briefs the server refused (rule checks or the AI's check, FR2.8.5). They use no generation.
+    user_daily_invalid_briefs: int = 5
 
     # Module 2: one speaking rate for every length figure (spec 6.1).
     speaking_wpm: int = 140

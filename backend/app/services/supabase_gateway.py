@@ -299,6 +299,21 @@ class SupabaseGateway:
     async def refund_ai_quota(self, usage_id: int, status: str) -> None:
         await self._rpc("refund_ai_quota", {"p_id": usage_id, "p_status": status})
 
+    async def record_invalid_brief(self, *, user_id: str, user_limit: int, window_start: datetime) -> int:
+        """Counts a brief the server refused (FR2.8.5). Returns the ``ai_usage`` id, or raises
+        ``QuotaExceeded("user")`` when the day's allowance is already used."""
+        response = await self._request(
+            "POST",
+            f"{self.base}/rest/v1/rpc/record_invalid_brief",
+            json={"p_user": user_id, "p_limit": user_limit, "p_window_start": window_start.isoformat()},
+            headers=service_headers(self.settings.supabase_service_role_key),
+        )
+        if response.status_code >= 400:
+            if _error_message(response) == "user_quota":
+                raise QuotaExceeded("user")
+            raise SupabaseUnavailable(f"rpc record_invalid_brief failed with {response.status_code}")
+        return int(response.json())
+
     async def ai_usage_counts(self, user_id: str, window_start: datetime) -> dict[str, int]:
         rows = await self._rpc("get_ai_usage", {"p_user": user_id, "p_window_start": window_start.isoformat()})
         return {row["bucket"]: int(row["used"]) for row in rows or []}

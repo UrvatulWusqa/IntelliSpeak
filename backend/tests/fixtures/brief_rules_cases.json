@@ -1,0 +1,633 @@
+{
+ "_comment": "Brief rule cases (Module 2 FR2.2.1), run by backend/tests/test_brief_rules.py against app/services/content/brief_rules.py and by frontend/src/lib/briefRules.test.js against frontend/src/lib/briefRules.js, so both give the same answer. errors: field -> code; empty when valid.",
+ "cases": [
+  {
+   "why": "valid English",
+   "topic": "The impact of social media on student mental health",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid Roman Urdu",
+   "topic": "Pakistan mein taleem ka nizam",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid Roman Urdu",
+   "topic": "Social media ka bachon par asar",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid Roman Urdu",
+   "topic": "Naujawanon mein berozgari ke asbab",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: consonant clusters in a place name",
+   "topic": "Khyber Pakhtunkhwa tourism",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid Urdu script",
+   "topic": "تعلیم کی اہمیت پاکستان میں",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: acronyms",
+   "topic": "AI in HR",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: a number inside a word",
+   "topic": "5G networks explained",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: 'erty' is a short keyboard run",
+   "topic": "Why liberty and property rights matter",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: 5 consonants in a row",
+   "topic": "Strengths and weaknesses of remote work",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: qwerty is a word",
+   "topic": "History of the QWERTY keyboard",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid: one vowel-less word among real ones",
+   "topic": "Mrs Dalloway and modern novels",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "valid after trimming",
+   "topic": "   Sleep matters   ",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "required",
+   "topic": "",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_required"
+   }
+  },
+  {
+   "why": "required after trimming",
+   "topic": "   ",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_required"
+   }
+  },
+  {
+   "why": "too short",
+   "topic": "Test",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_too_short"
+   }
+  },
+  {
+   "why": "one word",
+   "topic": "Hello",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  },
+  {
+   "why": "numbers only",
+   "topic": "12345 67890",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  },
+  {
+   "why": "symbols only",
+   "topic": "!!! ???",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  },
+  {
+   "why": "one word with letters",
+   "topic": "Top 10",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  },
+  {
+   "why": "keyboard mashing",
+   "topic": "asdfgh",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "keyboard mashing, repeated",
+   "topic": "asdf asdf",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "keyboard run across words",
+   "topic": "asd fgh jkl",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "vowel-less words",
+   "topic": "jkl jkl jkl",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "consonant runs",
+   "topic": "bcdfgh klmnp",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "a long keyboard run in one word",
+   "topic": "xcvbnm topic",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "repeated letter",
+   "topic": "aaaaaa",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_repeats"
+   }
+  },
+  {
+   "why": "repeated letters",
+   "topic": "aaaaaa bbbbbb",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_repeats"
+   }
+  },
+  {
+   "why": "a stretched word",
+   "topic": "Sooooo good topic",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_repeats"
+   }
+  },
+  {
+   "why": "a repeated group",
+   "topic": "hahaha lol",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_repeats"
+   }
+  },
+  {
+   "why": "a keyboard group typed twice (mashing)",
+   "topic": "sdfsdf sdfsdf",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "valid custom audience",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "Grade 9 students",
+   "errors": {}
+  },
+  {
+   "why": "valid Roman Urdu audience",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "Talaba aur asatiza",
+   "errors": {}
+  },
+  {
+   "why": "valid short audience",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "CEOs",
+   "errors": {}
+  },
+  {
+   "why": "custom audience required",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": null,
+   "errors": {
+    "audience_other": "audience_other_required"
+   }
+  },
+  {
+   "why": "custom audience blank",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "   ",
+   "errors": {
+    "audience_other": "audience_other_required"
+   }
+  },
+  {
+   "why": "custom audience too short",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "HR",
+   "errors": {
+    "audience_other": "audience_other_length"
+   }
+  },
+  {
+   "why": "custom audience too long",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "errors": {
+    "audience_other": "audience_other_length"
+   }
+  },
+  {
+   "why": "custom audience without letters",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "123",
+   "errors": {
+    "audience_other": "audience_other_invalid"
+   }
+  },
+  {
+   "why": "custom audience mashing",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "asdf",
+   "errors": {
+    "audience_other": "audience_other_invalid"
+   }
+  },
+  {
+   "why": "custom audience repeats",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "aaaa",
+   "errors": {
+    "audience_other": "audience_other_invalid"
+   }
+  },
+  {
+   "why": "a custom audience is ignored for a fixed audience",
+   "topic": "Climate change in Pakistan",
+   "audience": "panel",
+   "audience_other": "asdf",
+   "errors": {}
+  },
+  {
+   "why": "both fields wrong",
+   "topic": "asdfgh",
+   "audience": "other",
+   "audience_other": "",
+   "errors": {
+    "topic": "topic_gibberish",
+    "audience_other": "audience_other_required"
+   }
+  },
+  {
+   "why": "must reject: junk token and gibberish",
+   "topic": "a123$ zdfsew",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "must reject: keyboard rows",
+   "topic": "asdf qwer",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_unrecognised"
+   }
+  },
+  {
+   "why": "must reject: keyboard rows",
+   "topic": "zxcvb nmlk",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "must reject: numbers only",
+   "topic": "123 456",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  },
+  {
+   "why": "must reject: symbols only",
+   "topic": "!!! ???",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  },
+  {
+   "why": "unlikely letter sequences",
+   "topic": "qwrtzp zdfsew",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "junk tokens are not words",
+   "topic": "a123$ b45% topic",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_gibberish"
+   }
+  },
+  {
+   "why": "only stopwords: nothing looks made up, so the AI decides",
+   "topic": "what is the of",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: names in neither list go to the AI",
+   "topic": "Mrs Dalloway",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept",
+   "topic": "Climate change in Pakistan",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: acronym",
+   "topic": "AI in healthcare",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: technical term",
+   "topic": "COVID-19 vaccines",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: version number",
+   "topic": "Web 3.0 basics",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: Roman Urdu",
+   "topic": "Pakistan ki maeeshat",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: technical term",
+   "topic": "5G technology",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "technical term: language",
+   "topic": "C++ for beginners",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "technical term: word and number",
+   "topic": "Web3 and the future of money",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "technical term: capitals and digits",
+   "topic": "PM2.5 pollution in Lahore",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "technical term: version",
+   "topic": "IPv6 adoption",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "ordinal number",
+   "topic": "21st century skills",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "hyphenated word",
+   "topic": "E-commerce growth in 2024",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "inflected words",
+   "topic": "Running small businesses",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "punctuation around words",
+   "topic": "(AI), ethics, and you!",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "names with a common word",
+   "topic": "Mrs Dalloway by Virginia Woolf",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "Roman Urdu with names",
+   "topic": "Allama Iqbal ki shayari",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "Roman Urdu food",
+   "topic": "Biryani vs pulao",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "Urdu script",
+   "topic": "پاکستان کی معیشت",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "audience: unknown words",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "zdfsew qwrtzp",
+   "errors": {
+    "audience_other": "audience_other_invalid"
+   }
+  },
+  {
+   "why": "audience: junk",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "a123$ x9!",
+   "errors": {
+    "audience_other": "audience_other_invalid"
+   }
+  },
+  {
+   "why": "audience: plural acronym",
+   "topic": "Climate change in Pakistan",
+   "audience": "other",
+   "audience_other": "CEOs and founders",
+   "errors": {}
+  },
+  {
+   "why": "must accept: names in neither list go to the AI",
+   "topic": "Barack Obama",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: names in neither list go to the AI",
+   "topic": "Quaid-e-Azam",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: names in neither list go to the AI",
+   "topic": "Hunza valley",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "must accept: names in neither list go to the AI",
+   "topic": "Kubernetes Docker",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {}
+  },
+  {
+   "why": "no recognised word and a made-up one",
+   "topic": "Dalloway zdfsew",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_unrecognised"
+   }
+  },
+  {
+   "why": "a hyphenated word counts its parts",
+   "topic": "e-commerce",
+   "audience": "classmates",
+   "audience_other": null,
+   "errors": {
+    "topic": "topic_needs_words"
+   }
+  }
+ ]
+}

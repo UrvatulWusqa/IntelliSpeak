@@ -4,6 +4,10 @@
   script, AI script for an import) and ``refine`` (chat messages, teleprompter
   refresh).
 * The whole project also has a guard below the Gemini free plan's daily limit.
+* Briefs the server refuses (rule checks, or the AI's check of a new outline)
+  have their own daily allowance, ``invalid_brief`` (FR2.8.5). They never use a
+  generation; one the AI judged still counts toward the project guard, because
+  Gemini was asked.
 * The day runs from midnight to midnight Pacific time, when Gemini's own
   limits reset, so it follows US daylight saving.
 
@@ -49,6 +53,19 @@ QUOTA_MESSAGES = {
     "refine": "You've used today's refine messages. They reset at midnight Pacific time.",
 }
 BUSY_MESSAGE = "AI is busy today. Try again after the daily reset."
+INVALID_BRIEF_MESSAGE = "You've sent {n} briefs that couldn't be used today. Try again tomorrow."
+
+
+class Uncounted(Exception):
+    """Raised by ``run_ai``'s ``save`` when Gemini answered properly but the user gets
+    nothing to keep (a brief the AI judged unusable, FR2.2.1). The use is refunded and
+    its Gemini requests still count toward the project guard. Then ``run_ai`` raises
+    ``error`` if there is one, or returns ``result``."""
+
+    def __init__(self, *, result: Any = None, error: AppError | None = None):
+        super().__init__(error.code if error else "uncounted")
+        self.result = result
+        self.error = error
 
 
 class QuotaStore(Protocol):
@@ -70,6 +87,8 @@ class QuotaStore(Protocol):
     ) -> None: ...
 
     async def ai_usage_counts(self, user_id: str, window_start: datetime) -> dict[str, int]: ...
+
+    async def record_invalid_brief(self, *, user_id: str, user_limit: int, window_start: datetime) -> int: ...
 
 
 def _now(now: datetime | None) -> datetime:
@@ -125,6 +144,29 @@ async def reserve(
         raise quota_error(exc, bucket, now) from exc
     except SupabaseUnavailable as exc:
         logger.error("Could not reserve AI quota: %s", exc)
+        raise AppError(503, "service_unavailable") from exc
+
+
+def invalid_brief_error(settings: Settings, now: datetime) -> AppError:
+    """The 429 once the day's invalid briefs are used up (FR2.8.5)."""
+    extra, headers = _reset_details(now)
+    limit = settings.user_daily_invalid_briefs
+    return AppError(429, "invalid_brief_limit", INVALID_BRIEF_MESSAGE.format(n=limit),
+                    extra={**extra, "limit": limit}, headers=headers)
+
+
+async def record_invalid_brief(store: QuotaStore, settings: Settings, *, user_id: str,
+                               now: datetime | None = None) -> None:
+    """Counts one brief the server refused. Raises ``invalid_brief_limit`` instead when the
+    user has already sent the day's allowance of them, so that brief isn't counted."""
+    now = _now(now)
+    try:
+        await store.record_invalid_brief(user_id=user_id, user_limit=settings.user_daily_invalid_briefs,
+                                         window_start=window_start(now))
+    except QuotaExceeded as exc:
+        raise invalid_brief_error(settings, now) from exc
+    except SupabaseUnavailable as exc:
+        logger.error("Could not record an invalid brief: %s", exc)
         raise AppError(503, "service_unavailable") from exc
 
 
@@ -197,6 +239,15 @@ async def run_ai(
     if save is not None:
         try:
             saved = await save(result)
+        except Uncounted as exc:
+            await _settle(
+                store, usage_id, status="ok", counted=False, model=result.model,
+                input_tokens=result.input_tokens, output_tokens=result.output_tokens,
+                latency_ms=result.latency_ms, gemini_requests=result.requests,
+            )
+            if exc.error is not None:
+                raise exc.error from None
+            return exc.result
         except Exception:
             await _settle(
                 store, usage_id, status="error", counted=False, model=result.model,
@@ -228,7 +279,10 @@ async def get_usage(store: QuotaStore, settings: Settings, *, user_id: str, now:
         logger.error("Could not read AI usage: %s", exc)
         raise AppError(503, "service_unavailable") from exc
     reset = resets_at(now)
-    return {
+    usage = {
         bucket: {"used": counts.get(bucket, 0), "limit": bucket_limit(settings, bucket), "resets_at": reset}
         for bucket in BUCKETS
     }
+    usage["invalid_briefs"] = {"used": counts.get("invalid_brief", 0), "limit": settings.user_daily_invalid_briefs,
+                               "resets_at": reset}
+    return usage
